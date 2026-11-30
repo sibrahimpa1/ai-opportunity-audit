@@ -1,0 +1,22 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["workflows", "steps", "summary"],
+  "properties": {
+    "summary": {"type": "string"},
+    "workflows": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "lanes"],
+      "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "lanes": {"type": "array", "items": {"type": "string"}}}}},
+    "steps": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["id", "workflow", "lane", "name", "decision", "inputs", "systems", "flags", "volume", "minutes", "after", "evidence", "volume_quote", "minutes_quote"],
+      "properties": {
+        "id": {"type": "string"}, "workflow": {"type": "string"}, "lane": {"type": "string"}, "name": {"type": "string"},
+        "decision": {"type": "string", "enum": ["rule", "extract", "judgement"]},
+        "inputs": {"type": "string", "enum": ["structured", "semi", "unstructured"]},
+        "systems": {"type": "array", "items": {"type": "string"}},
+        "flags": {"type": "array", "items": {"type": "string", "enum": ["money", "sensitive", "customer_facing", "urgent"]}},
+        "volume": {"type": "number"}, "minutes": {"type": "number"}, "after": {"type": "array", "items": {"type": "string"}},
+        "evidence": {"$ref": "#/$defs/quote"},
+        "volume_quote": {"anyOf": [{"$ref": "#/$defs/quote"}, {"type": "null"}]},
+        "minutes_quote": {"anyOf": [{"$ref": "#/$defs/quote"}, {"type": "null"}]}}}}
+  },
+  "$defs": {"quote": {"type": "object", "additionalProperties": false, "required": ["source", "quote"],
+    "properties": {"source": {"type": "string"}, "quote": {"type": "string"}}}}
+}
