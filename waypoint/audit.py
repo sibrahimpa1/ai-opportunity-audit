@@ -137,7 +137,9 @@ def pick(step, settings):
         missing = [t for t in step["systems"] if not TOOLS[t]["api"]]
         return "leave", f"{', '.join(missing)} {'has' if len(missing) == 1 else 'have'} no API; screen-scraping would be brittle for {hours:.0f} hours a month."
     if step["decision"] == "judgement" or r == "high":
-        return "assist", "A person must decide" + (" (judgement call)." if step["decision"] == "judgement" else " (money and sensitive data).")
+        if step["decision"] == "judgement":
+            return "assist", "A person must decide: it's a judgement call."
+        return "assist", "A person must decide: it " + " and ".join(RISK_FLAGS[f] for f in sorted(step["flags"]) if f in RISK_FLAGS) + "."
     if step["inputs"] == "unstructured" or step["decision"] == "extract":
         return "agent", "Unstructured input: Claude reads it and a person reviews before anything is written."
     return "workflow", "Rule-based with structured data and APIs on both ends."
@@ -154,9 +156,10 @@ def score(step, settings=SETTINGS):
     build = days * settings["day_rate"]
     run = P.get("run_year", 0) + round(P.get("run_per_item", 0) * step["volume"] * 12)
     net = value - run
-    return {"pick": p, "why": why, "hours": round(hours, 1), "saved": round(saved, 1), "value": value, "days": days, "build": build, "run": run,
-            "payback": round(build / (net / 12), 1) if net > 0 and build else None, "fit": fit(step, settings["weights"]), "risk": risk(step),
-            "priority": round(net / build, 2) if build else 0}
+    # rounded the same way in web/scoring.js: scale first, so both languages see the same number
+    return {"pick": p, "why": why, "hours": round(hours * 10) / 10, "saved": round(saved * 10) / 10, "value": value, "days": days, "build": build, "run": run,
+            "payback": round(build * 120 / net) / 10 if net > 0 and build else None, "fit": fit(step, settings["weights"]), "risk": risk(step),
+            "priority": round(net * 100 / build) / 100 if build else 0}
 
 
 def roadmap(steps, settings=SETTINGS):

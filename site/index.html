@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Waypoint · AI opportunity audit</title>
+<meta name="description" content="An AI opportunity audit you can defend: Claude maps the client's workflows from SOPs and interviews; code checks every claim against the sources, scores each step, picks build or buy and plans a 90-day roadmap.">
+<style>/* Waypoint: a blueprint. Grid paper, navy ink, one colour per kind of solution. */
+:root{
+  --bg:#f3f5fa; --grid:#e3e8f3; --paper:#fff; --ink:#0f1b3d; --ink2:#38446a; --mute:#6b7594; --faint:#9aa3bd; --line:#dfe4ef; --line2:#edf0f6;
+  --wf:#2f5bea; --wf-soft:#e5ecfd; --ag:#7c3aed; --ag-soft:#efe7fd; --as:#d97706; --as-soft:#fdf0dc; --lv:#94a3b8; --lv-soft:#eef1f5;
+  --low:#15803d; --med:#ca8a04; --high:#dc2626; --bad-soft:#fde8e8; --est-soft:#fff4d6; --ok-soft:#e3f4e8;
+  --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; --mono:"JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;
+  --serif:"Iowan Old Style",Charter,Georgia,serif;
+  --sh:0 1px 2px rgba(15,27,61,.06),0 0 0 1px rgba(15,27,61,.07); --sh2:0 16px 40px -16px rgba(15,27,61,.3),0 0 0 1px rgba(15,27,61,.08);
+}
+*{box-sizing:border-box}
+html,body{margin:0;color:var(--ink);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased;background:var(--bg)}
+body{background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--wf);outline-offset:2px;border-radius:6px}
+#banner{background:var(--ink);color:#dbe3f7;text-align:center;font-size:12.5px;padding:6px 12px}
+#banner a{color:#9db4ff}
+#top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:18px;padding:10px 24px;background:rgba(255,255,255,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.logo{display:flex;gap:8px;align-items:center;text-decoration:none;font:800 18px var(--sans);letter-spacing:-.02em}
+.eng{display:flex;flex-direction:column;line-height:1.2;padding-left:14px;border-left:1px solid var(--line)}
+.eng b{font-size:13px}.eng span{font-size:11.5px;color:var(--mute)}
+#nav{display:flex;gap:2px;margin-left:8px;flex-wrap:wrap}
+#nav a{text-decoration:none;padding:6px 11px;border-radius:7px;color:var(--mute);font-weight:600;font-size:13px}
+#nav a.on{background:var(--wf-soft);color:var(--wf)}
+.who{margin-left:auto;display:flex;gap:4px;background:var(--bg);border-radius:9px;padding:3px}
+.who button{border:0;background:none;border-radius:7px;padding:5px 10px;font-size:12.5px;font-weight:600;color:var(--mute)}
+.who button.on{background:#fff;color:var(--ink);box-shadow:var(--sh)}
+#status{display:flex;align-items:center;gap:12px;padding:10px 24px;background:#fff;border-bottom:1px solid var(--line);font-size:13px}
+#status .st{font-weight:700;border-radius:6px;padding:2px 9px}
+#status .st.draft{background:var(--est-soft);color:#8a5a00}#status .st.pub{background:var(--ok-soft);color:var(--low)}
+#status .kpi{margin-left:auto;display:flex;gap:18px;color:var(--mute)}
+#status .kpi b{color:var(--ink);font-family:var(--mono)}
+main{padding:22px 24px 80px;transition:margin .2s}
+body.drawer-open main{margin-right:430px}
+h1{font:800 26px/1.2 var(--sans);letter-spacing:-.025em;margin:0}
+h2{font:700 16px/1.3 var(--sans);margin:0}
+.sub{color:var(--mute);margin:5px 0 0;max-width:820px}
+.btn{border:0;border-radius:8px;padding:7px 13px;font-weight:700;font-size:13px;background:var(--bg);color:var(--ink2);box-shadow:inset 0 0 0 1px var(--line)}
+.btn:hover{background:var(--line2)}
+.btn.primary{background:var(--wf);color:#fff;box-shadow:none}.btn.primary:hover{background:#2449c4}
+.btn.client{background:var(--low);color:#fff;box-shadow:none}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sm{padding:4px 9px;font-size:12px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2);margin:12px 0 4px}
+.legend span{display:inline-flex;gap:6px;align-items:center}
+.sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+/* process map */
+.wf{background:var(--paper);border-radius:14px;box-shadow:var(--sh);margin-top:18px;overflow:hidden}
+.wf>header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line2)}
+.wf>header .tot{margin-left:auto;font-size:12.5px;color:var(--mute)}
+.wf>header .tot b{color:var(--ink);font-family:var(--mono)}
+.lanes{position:relative;overflow-x:auto}
+.lane{display:grid;grid-template-columns:130px max-content;min-height:110px;border-top:1px dashed var(--line)}
+.lane:first-child{border-top:0}
+.lane>.ln{padding:12px 16px;font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;background:#fafbfe;border-right:1px solid var(--line2)}
+.lane>.track{position:relative;display:grid;grid-template-columns:repeat(var(--cols),200px);gap:30px;padding:14px 18px;align-items:start}
+svg.wires{position:absolute;inset:0;pointer-events:none;overflow:visible}
+.node{position:relative;z-index:2;background:#fff;border-radius:11px;box-shadow:var(--sh);padding:10px 11px 9px 14px;cursor:pointer;border-left:4px solid var(--c);transition:.12s;text-align:left;border-top:0;border-right:0;border-bottom:0;width:200px}
+.node:hover{box-shadow:var(--sh2);transform:translateY(-1px)}
+.node.sel{box-shadow:0 0 0 2px var(--c),var(--sh2)}
+.node.ex{opacity:.45}
+.node .id{font:600 11px var(--mono);color:var(--faint)}
+.node .nm{font-weight:700;font-size:13.5px;line-height:1.3;margin:2px 0 6px}
+.node .meta{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mute);flex-wrap:wrap}
+.node .pk{font-size:11px;font-weight:700;color:var(--c);background:var(--cs);border-radius:5px;padding:1px 6px}
+.rd{width:8px;height:8px;border-radius:50%;display:inline-block}
+.rd.low{background:var(--low)}.rd.medium{background:var(--med)}.rd.high{background:var(--high)}
+.badges{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
+.bd{font-size:10.5px;font-weight:700;border-radius:5px;padding:1px 6px}
+.bd.block{background:var(--bad-soft);color:var(--high)}.bd.estimate{background:var(--est-soft);color:#8a5a00}.bd.fixed{background:var(--wf-soft);color:var(--wf)}.bd.assumption{background:var(--lv-soft);color:var(--ink2)}
+/* drawer */
+#drawer{position:fixed;top:0;right:0;bottom:0;width:430px;background:#fff;box-shadow:-12px 0 40px -20px rgba(15,27,61,.35);z-index:40;transform:translateX(105%);transition:transform .2s;overflow:auto}
+#drawer.open{transform:none}
+.dh{position:sticky;top:0;background:#fff;padding:16px 18px 12px;border-bottom:1px solid var(--line2);z-index:2}
+.dh .x{position:absolute;right:12px;top:12px;border:0;background:var(--bg);width:30px;height:30px;border-radius:8px}
+.dh h2{font-size:18px;margin-right:36px}
+.dsec{padding:14px 18px;border-bottom:1px solid var(--line2)}
+.dsec .lbl,.lbl{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);margin-bottom:6px}
+.quote{font:14px/1.5 var(--serif);color:var(--ink2);border-left:3px solid var(--line);padding-left:10px;margin:4px 0}
+.quote small{display:block;font:11.5px var(--sans);color:var(--faint);margin-top:3px}
+.probs{list-style:none;margin:0;padding:0}
+.probs li{font-size:12.5px;padding:6px 9px;border-radius:8px;margin-top:5px}
+.probs li.block{background:var(--bad-soft);color:#991b1b}.probs li.estimate{background:var(--est-soft);color:#7a5000}.probs li.fixed{background:var(--wf-soft);color:#1d3fae}.probs li.assumption{background:var(--lv-soft);color:var(--ink2)}
+.probs .act{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.nums{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.nb{border:1px solid var(--line);border-radius:10px;padding:9px 10px}
+.nb .v{font:700 20px var(--mono)}
+.nb .s{font-size:11.5px;color:var(--mute)}
+.nb .s.ok{color:var(--low)}.nb .s.no{color:#8a5a00}
+.nb input{width:80px;font:inherit;border:1px solid var(--line);border-radius:6px;padding:3px 6px}
+.bars .b{display:grid;grid-template-columns:90px 1fr 40px;gap:8px;align-items:center;font-size:12.5px;margin:4px 0}
+.bars .t{height:8px;border-radius:4px;background:var(--line2);overflow:hidden}
+.bars .t i{display:block;height:100%;background:var(--wf)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}
+.kv span{color:var(--mute)}
+.pickbox{border-radius:10px;padding:10px 12px;background:var(--cs);color:var(--ink)}
+.pickbox b{color:var(--c)}
+select,textarea,input{font:inherit}
+.ovr select,.ovr textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-top:6px}
+.chips{display:flex;gap:5px;flex-wrap:wrap}
+.chip{font-size:12px;background:var(--bg);border-radius:6px;padding:2px 8px;font-weight:600}
+.chip.noapi{background:var(--bad-soft);color:#991b1b}
+/* matrix */
+.card{background:var(--paper);border-radius:14px;box-shadow:var(--sh);padding:16px 18px}
+.mx{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;margin-top:16px}
+.mx svg text{font:11.5px var(--sans);fill:var(--mute)}
+.mx svg .q{font:700 12px var(--sans);fill:var(--faint);letter-spacing:.06em;text-transform:uppercase}
+.mx svg circle{cursor:pointer;transition:.12s}
+.mx svg circle:hover{stroke:var(--ink);stroke-width:2}
+.rank li{display:flex;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line2);font-size:13px;cursor:pointer}
+.rank li:first-child{border-top:0}
+.rank{list-style:none;margin:8px 0 0;padding:0}
+.rank .v{margin-left:auto;font-family:var(--mono);font-weight:700}
+/* roadmap */
+.rm{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:16px}
+.col{background:rgba(255,255,255,.75);border-radius:14px;box-shadow:var(--sh);padding:12px}
+.col h3{margin:0;font-size:13px;display:flex;justify-content:space-between}
+.cap{height:6px;border-radius:3px;background:var(--line2);margin:8px 0 10px;overflow:hidden}
+.cap i{display:block;height:100%;background:var(--wf)}
+.rc{background:#fff;border-radius:10px;box-shadow:var(--sh);padding:9px 10px;margin-bottom:8px;border-left:4px solid var(--c);cursor:pointer}
+.rc .nm{font-weight:700;font-size:13px}
+.rc .m{font-size:12px;color:var(--mute);display:flex;gap:8px;margin-top:3px;flex-wrap:wrap}
+.rc .dep{font-size:11.5px;color:var(--faint);margin-top:3px}
+.totals{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px}
+.totals div{background:#fff;border-radius:12px;box-shadow:var(--sh);padding:12px 14px}
+.totals b{display:block;font:700 22px var(--mono)}
+.totals span{font-size:12px;color:var(--mute)}
+/* report */
+.doc{max-width:860px;margin:6px auto 0;background:#fff;box-shadow:var(--sh2);border-radius:4px;padding:54px 64px;font:15.5px/1.7 var(--serif)}
+.doc h1{font:700 30px/1.2 var(--serif);letter-spacing:-.01em}
+.doc h2{font:700 19px var(--serif);margin:30px 0 8px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.doc .meta{font:13px var(--sans);color:var(--mute);margin:6px 0 24px}
+.doc table{width:100%;border-collapse:collapse;font:13px/1.45 var(--sans)}
+.doc th,.doc td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line2);vertical-align:top}
+.doc th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.doc td.r{text-align:right;font-family:var(--mono)}
+.doc .ref{font:11.5px var(--mono);color:var(--wf);cursor:pointer}
+.gate{max-width:860px;margin:0 auto 12px;background:#fff;border-radius:12px;box-shadow:var(--sh);padding:12px 16px;display:flex;gap:12px;align-items:center;font-size:13.5px}
+.gate.ok{border-left:4px solid var(--low)}.gate.no{border-left:4px solid var(--med)}
+.gate ul{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:var(--ink2)}
+.gate ul a{cursor:pointer;text-decoration:underline}
+/* sources */
+.src{display:grid;grid-template-columns:260px minmax(0,1fr);gap:16px;margin-top:16px}
+.srclist button{display:block;width:100%;text-align:left;border:0;background:#fff;box-shadow:var(--sh);border-radius:10px;padding:9px 11px;margin-bottom:7px}
+.srclist button.on{box-shadow:0 0 0 2px var(--wf)}
+.srclist small{display:block;color:var(--mute);font-size:11.5px}
+.sl{display:grid;grid-template-columns:30px 1fr;gap:10px;padding:8px 10px;border-radius:8px;font:15px/1.55 var(--serif)}
+.sl .n{font:11px var(--mono);color:var(--faint);padding-top:4px}
+.sl.cited{background:var(--wf-soft)}
+.sl .tags{display:flex;gap:4px;margin-top:4px}
+.sl .tags span{font:600 11px var(--mono);background:#fff;color:var(--wf);border-radius:5px;padding:0 6px;cursor:pointer}
+/* settings + evals */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.set{display:grid;grid-template-columns:1fr 110px;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line2);font-size:13.5px}
+.set:first-of-type{border-top:0}
+.set input{width:100%;border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-family:var(--mono)}
+.set small{display:block;color:var(--mute);font-size:12px}
+table.t{width:100%;border-collapse:collapse;font-size:13.5px}
+table.t th,table.t td{text-align:left;padding:8px;border-bottom:1px solid var(--line2);vertical-align:top}
+table.t th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.yes{color:var(--low);font-weight:700}.no{color:var(--high);font-weight:700}
+#toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,18px);opacity:0;background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;transition:.2s;z-index:60;pointer-events:none;max-width:90vw}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+@media print{#banner,#top,#status,#drawer,.gate{display:none}body{background:#fff}.doc{box-shadow:none;margin:0;padding:0}}
+@media (max-width:1000px){body.drawer-open main{margin-right:0}#drawer{width:100%}.mx,.src,.grid2{grid-template-columns:1fr}.rm,.totals{grid-template-columns:1fr 1fr}.doc{padding:28px 22px}#top{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<div id="banner">Demo on synthetic data: Halden Facilities is a made-up cleaning company. The workflow map is a recorded Claude output, replayed. <a href="https://github.com/sibrahimpa1/ai-opportunity-audit">Source on GitHub</a></div>
+<header id="top">
+  <a class="logo" href="#map"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="5" cy="20" r="3.2" fill="#2f5bea"/><circle cx="13" cy="9" r="3.2" fill="#7c3aed"/><circle cx="21" cy="15" r="3.2" fill="#d97706"/><path d="M5 20 L13 9 L21 15" stroke="#0f1b3d" stroke-width="1.6" fill="none" stroke-dasharray="2 2"/></svg><span>Waypoint</span></a>
+  <div class="eng"><b id="client"></b><span>AI opportunity audit</span></div>
+  <nav id="nav">
+    <a href="#map" data-v="map">Process map</a>
+    <a href="#matrix" data-v="matrix">Opportunities</a>
+    <a href="#roadmap" data-v="roadmap">Roadmap</a>
+    <a href="#report" data-v="report">Report</a>
+    <a href="#sources" data-v="sources">Sources</a>
+    <a href="#settings" data-v="settings">Rubric</a>
+    <a href="#evals" data-v="evals">Evals</a>
+  </nav>
+  <div class="who" id="who"></div>
+</header>
+<div id="status"></div>
+<main id="view"></main>
+<aside id="drawer" aria-live="polite"></aside>
+<div id="toast" role="status"></div>
+<script>window.WAYPOINT = {"client":{"name":"Halden Facilities","what":"Commercial cleaning for offices and clinics","staff":140,"offices":3},"people":{"alex":{"name":"Alex Morgan","title":"AI consultant","role":"consultant"},"rita":{"name":"Rita Ames","title":"Operations Director, Halden","role":"client"}},"picks":{"workflow":{"label":"Make or Zapier workflow","share":0.9,"base_days":2,"run_year":300},"agent":{"label":"Claude agent, person reviews","share":0.7,"base_days":5,"run_per_item":0.05},"assist":{"label":"AI drafts, person decides","share":0.4,"base_days":3,"run_per_item":0.03},"leave":{"label":"Leave as it is","share":0.0,"base_days":0,"run_year":0}},"settings":{"loaded_rate":38,"day_rate":800,"sprint_days":12,"min_hours":4,"weights":{"decision":30,"inputs":25,"systems":20,"volume":25}},"tools":{"HubSpot":{"api":true,"what":"CRM: leads, quotes, clients"},"Xero":{"api":true,"what":"Accounting: invoices, bank feed"},"Deputy":{"api":true,"what":"Rostering and timesheets"},"Gmail":{"api":true,"what":"Shared inboxes"},"Google Sheets":{"api":true,"what":"Price sheet, stock counts"},"WhatsApp":{"api":true,"what":"Staff messages (Business API)"},"Supplier portal":{"api":false,"what":"Ordering cleaning supplies; web form only"},"Paper forms":{"api":false,"what":"Weekly stock counts at each site"}},"sources":{"SOP-1":{"title":"SOP: New client quotes","kind":"SOP","lines":["Quote requests arrive in the sales@ inbox from the website form and from emails.","The coordinator reads each request and copies the site address, floor area, rooms and cleaning frequency into HubSpot.","Requests often leave out the floor area, so the coordinator emails the client to ask.","A site visit is booked for every request over 500 square metres.","The quote is priced from the price sheet in Google Sheets: rate per square metre by frequency, plus extras.","Discounts over 10% need the operations director's approval.","When the client signs, the coordinator creates the client in Xero and the sites in Deputy."]},"SOP-2":{"title":"SOP: Invoicing and collections","kind":"SOP","lines":["On the first working day of the month, finance exports completed shifts from Deputy.","Invoices are built in Xero from the shift export, one per client site.","Overdue invoices are chased at 7, 14 and 30 days by email, then by phone.","Payments arrive by bank transfer and are matched to invoices in Xero by hand.","Any payment that doesn't match an invoice is checked against the bank statement and the client's remittance email."]},"SOP-3":{"title":"SOP: Rostering","kind":"SOP","lines":["Staff ask for shift swaps on WhatsApp. The scheduler checks the other cleaner is free and qualified for the site, then updates Deputy.","Sick calls come in by phone or WhatsApp, often before 6am.","Timesheets are approved weekly in Deputy by the area supervisors."]},"SOP-4":{"title":"SOP: Supplies","kind":"SOP","lines":["Site leads count stock on a paper form every Friday.","The office enters the counts into a Google Sheet and reorders from the supplier portal when stock is low."]},"INT-1":{"title":"Interview: Rita Ames, Operations Director","kind":"Interview","lines":["Rita: Quotes are our bottleneck. We get about 85 quote requests a month and each one takes the coordinator around 12 minutes just to read and key in.","Rita: Pricing is mechanical once the details are in. It's the price sheet, about 25 minutes a quote with the extras.","Rita: I approve the big discounts myself. That has to stay with me, it depends on the client.","Rita: Sick cover is the one that keeps me up at night. Finding cover is a judgement call: who is close, who is trained for a clinic, who has done too many hours.","Rita: We get about 45 sick calls a month and each one is 20 minutes of phoning around."]},"INT-2":{"title":"Interview: Ben Ortiz, Finance","kind":"Interview","lines":["Ben: Invoicing day is about 140 invoices, maybe 6 minutes each once the export is clean.","Ben: I chase about 60 overdue invoices a month. Writing the emails takes 15 minutes each because I look up what was agreed.","Ben: Matching payments is around 150 a month, 4 minutes each. Clients pay two invoices in one transfer and I have to work out which.","Ben: The bank details and remittances are sensitive, so I don't want anything paying or refunding on its own."]},"INT-3":{"title":"Interview: Joy Kim, Scheduler","kind":"Interview","lines":["Joy: Shift swaps are constant, around 220 a month on WhatsApp. Each takes me about 6 minutes to check and update.","Joy: Most swaps are simple, both cleaners know the site. The rule is they must be inducted for that site.","Joy: Supply orders are about 12 a month and take 30 minutes in the portal because it has no bulk upload.","Joy: Stock counts are on paper because the sites have no tablets."]}},"workflows":[{"id":"W1","name":"Quote to contract","lanes":["Coordinator","Operations Director"]},{"id":"W2","name":"Invoicing and collections","lanes":["Finance"]},{"id":"W3","name":"Rostering","lanes":["Scheduler","Supervisors"]},{"id":"W4","name":"Supplies","lanes":["Site leads","Office"]}],"summary":"Halden loses most staff time in three places: keying in quote requests, chasing and matching payments, and shift swaps on WhatsApp. Pricing and invoicing are mechanical once data is clean. Sick cover and discount approval are judgement calls that should stay with people.","checked":[{"id":"S-01","workflow":"W1","lane":"Coordinator","name":"Read quote requests and key them into HubSpot","decision":"extract","inputs":"unstructured","systems":["Gmail","HubSpot"],"flags":["customer_facing"],"volume":85,"minutes":12,"after":[],"evidence":{"source":"SOP-1","quote":"copies the site address, floor area, rooms and cleaning frequency into HubSpot"},"volume_quote":{"source":"INT-1","quote":"We get about 85 quote requests a month"},"minutes_quote":{"source":"INT-1","quote":"around 12 minutes just to read and key in"},"problems":[],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-1","line":1},"volume_source":{"source":"INT-1","line":0},"minutes_source":{"source":"INT-1","line":0}},{"id":"S-02","workflow":"W1","lane":"Coordinator","name":"Ask the client for missing floor area","decision":"rule","inputs":"structured","systems":["Gmail","HubSpot"],"flags":["customer_facing"],"volume":30,"minutes":8,"after":["S-01"],"evidence":{"source":"SOP-1","quote":"Requests often leave out the floor area, so the coordinator emails the client to ask."},"volume_quote":null,"minutes_quote":null,"problems":[{"level":"estimate","text":"30 a month is an estimate; nobody said it. Confirm it with the client."},{"level":"estimate","text":"8 minutes is an estimate; nobody said it. Confirm it with the client."}],"confirmed":{"volume":false,"minutes":false},"source":{"source":"SOP-1","line":2},"volume_suggest":{"value":150,"source":"INT-2","line":2},"minutes_suggest":{"value":150,"source":"INT-2","line":2}},{"id":"S-03","workflow":"W1","lane":"Coordinator","name":"Price the quote from the price sheet","decision":"rule","inputs":"structured","systems":["Google Sheets","HubSpot"],"flags":[],"volume":85,"minutes":25,"after":["S-01"],"evidence":{"source":"SOP-1","quote":"Pricing is automatic in HubSpot once the area is known."},"volume_quote":{"source":"INT-1","quote":"We get about 85 quote requests a month"},"minutes_quote":{"source":"INT-1","quote":"about 25 minutes a quote with the extras"},"problems":[{"level":"block","text":"The quoted evidence isn't in the sources. The model may have made it up."}],"confirmed":{"volume":true,"minutes":true},"source":null,"evidence_suggest":{"source":"SOP-1","line":4,"text":"The quote is priced from the price sheet in Google Sheets: rate per square metre by frequency, plus extras."},"volume_source":{"source":"INT-1","line":0},"minutes_source":{"source":"INT-1","line":1}},{"id":"S-04","workflow":"W1","lane":"Operations Director","name":"Approve discounts over 10%","decision":"judgement","inputs":"structured","systems":["HubSpot"],"flags":["money"],"volume":10,"minutes":10,"after":["S-03"],"evidence":{"source":"INT-1","quote":"I approve the big discounts myself. That has to stay with me"},"volume_quote":null,"minutes_quote":null,"problems":[{"level":"estimate","text":"10 a month is an estimate; nobody said it. Confirm it with the client."},{"level":"estimate","text":"10 minutes is an estimate; nobody said it. Confirm it with the client."}],"confirmed":{"volume":false,"minutes":false},"source":{"source":"INT-1","line":2},"volume_suggest":null,"minutes_suggest":null},{"id":"S-05","workflow":"W1","lane":"Coordinator","name":"Create the client in Xero and sites in Deputy","decision":"rule","inputs":"structured","systems":["HubSpot","Xero","Deputy"],"flags":[],"volume":20,"minutes":15,"after":["S-01"],"evidence":{"source":"SOP-1","quote":"the coordinator creates the client in Xero and the sites in Deputy"},"volume_quote":null,"minutes_quote":null,"problems":[{"level":"estimate","text":"20 a month is an estimate; nobody said it. Confirm it with the client."},{"level":"estimate","text":"15 minutes is an estimate; nobody said it. Confirm it with the client."}],"confirmed":{"volume":false,"minutes":false},"source":{"source":"SOP-1","line":6},"volume_suggest":{"value":150,"source":"INT-2","line":2},"minutes_suggest":{"value":150,"source":"INT-2","line":2}},{"id":"S-06","workflow":"W2","lane":"Finance","name":"Build monthly invoices from the shift export","decision":"rule","inputs":"structured","systems":["Deputy","Xero"],"flags":["money"],"volume":140,"minutes":6,"after":[],"evidence":{"source":"SOP-2","quote":"Invoices are built in Xero from the shift export, one per client site."},"volume_quote":{"source":"INT-2","quote":"Invoicing day is about 140 invoices"},"minutes_quote":{"source":"INT-2","quote":"maybe 6 minutes each once the export is clean"},"problems":[],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-2","line":1},"volume_source":{"source":"INT-2","line":0},"minutes_source":{"source":"INT-2","line":0}},{"id":"S-06b","workflow":"W2","lane":"Finance","name":"Build invoices in Xero from Deputy shifts","decision":"rule","inputs":"structured","systems":["Deputy","Xero"],"flags":["money"],"volume":140,"minutes":6,"after":[],"evidence":{"source":"SOP-2","quote":"finance exports completed shifts from Deputy"},"volume_quote":{"source":"INT-2","quote":"Invoicing day is about 140 invoices"},"minutes_quote":{"source":"INT-2","quote":"maybe 6 minutes each once the export is clean"},"problems":[{"level":"block","text":"Same step as S-06 (Build monthly invoices from the shift export). Counted once."}],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-2","line":0},"volume_source":{"source":"INT-2","line":0},"minutes_source":{"source":"INT-2","line":0},"duplicate_of":"S-06"},{"id":"S-07","workflow":"W2","lane":"Finance","name":"Chase overdue invoices","decision":"extract","inputs":"semi","systems":["Xero","Gmail"],"flags":["customer_facing","money"],"volume":120,"minutes":15,"after":["S-06"],"evidence":{"source":"SOP-2","quote":"Overdue invoices are chased at 7, 14 and 30 days by email, then by phone."},"volume_quote":{"source":"INT-2","quote":"I chase about 120 overdue invoices a month"},"minutes_quote":{"source":"INT-2","quote":"Writing the emails takes 15 minutes each"},"problems":[{"level":"block","text":"The volume quote isn't in the sources; INT-2 says 60."},{"level":"fixed","text":"Marked as a step that moves or decides money: the sources say so."}],"confirmed":{"volume":false,"minutes":true},"source":{"source":"SOP-2","line":2},"volume_suggest":{"value":60,"source":"INT-2","line":1},"minutes_source":{"source":"INT-2","line":1}},{"id":"S-08","workflow":"W2","lane":"Finance","name":"Match bank payments to invoices","decision":"rule","inputs":"semi","systems":["Xero"],"flags":["money","sensitive"],"volume":150,"minutes":4,"after":["S-06"],"evidence":{"source":"SOP-2","quote":"Payments arrive by bank transfer and are matched to invoices in Xero by hand."},"volume_quote":{"source":"INT-2","quote":"Matching payments is around 150 a month"},"minutes_quote":{"source":"INT-2","quote":"150 a month, 4 minutes each"},"problems":[{"level":"fixed","text":"Marked as a step that moves or decides money: the sources say so."},{"level":"fixed","text":"Marked as a step that touches sensitive data: the sources say so."}],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-2","line":3},"volume_source":{"source":"INT-2","line":2},"minutes_source":{"source":"INT-2","line":2}},{"id":"S-09","workflow":"W3","lane":"Scheduler","name":"Handle shift swap requests","decision":"rule","inputs":"unstructured","systems":["WhatsApp","Deputy"],"flags":[],"volume":220,"minutes":6,"after":[],"evidence":{"source":"SOP-3","quote":"The scheduler checks the other cleaner is free and qualified for the site, then updates Deputy."},"volume_quote":{"source":"INT-3","quote":"around 220 a month on WhatsApp"},"minutes_quote":{"source":"INT-3","quote":"Each takes me about 6 minutes to check and update."},"problems":[],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-3","line":0},"volume_source":{"source":"INT-3","line":0},"minutes_source":{"source":"INT-3","line":0}},{"id":"S-10","workflow":"W3","lane":"Scheduler","name":"Find cover for sick calls","decision":"judgement","inputs":"unstructured","systems":["WhatsApp","Deputy"],"flags":["urgent"],"volume":45,"minutes":20,"after":[],"evidence":{"source":"INT-1","quote":"Finding cover is a judgement call: who is close, who is trained for a clinic"},"volume_quote":{"source":"INT-1","quote":"We get about 45 sick calls a month"},"minutes_quote":{"source":"INT-1","quote":"each one is 20 minutes of phoning around"},"problems":[{"level":"fixed","text":"The sources call this a judgement call, so it's scored as one, not as a rule."}],"confirmed":{"volume":true,"minutes":true},"source":{"source":"INT-1","line":3},"volume_source":{"source":"INT-1","line":4},"minutes_source":{"source":"INT-1","line":4}},{"id":"S-11","workflow":"W3","lane":"Supervisors","name":"Approve weekly timesheets","decision":"judgement","inputs":"structured","systems":["Deputy"],"flags":["money"],"volume":12,"minutes":20,"after":[],"evidence":{"source":"SOP-3","quote":"Timesheets are approved weekly in Deputy by the area supervisors."},"volume_quote":null,"minutes_quote":null,"problems":[{"level":"estimate","text":"12 a month is an estimate; nobody said it. Confirm it with the client."},{"level":"estimate","text":"20 minutes is an estimate; nobody said it. Confirm it with the client."}],"confirmed":{"volume":false,"minutes":false},"source":{"source":"SOP-3","line":2},"volume_suggest":null,"minutes_suggest":null},{"id":"S-12","workflow":"W4","lane":"Site leads","name":"Count stock on paper","decision":"rule","inputs":"structured","systems":["Paper forms"],"flags":[],"volume":60,"minutes":15,"after":[],"evidence":{"source":"SOP-4","quote":"Site leads count stock on a paper form every Friday."},"volume_quote":null,"minutes_quote":null,"problems":[{"level":"estimate","text":"60 a month is an estimate; nobody said it. Confirm it with the client."},{"level":"estimate","text":"15 minutes is an estimate; nobody said it. Confirm it with the client."}],"confirmed":{"volume":false,"minutes":false},"source":{"source":"SOP-4","line":0},"volume_suggest":null,"minutes_suggest":null},{"id":"S-13","workflow":"W4","lane":"Office","name":"Reorder supplies in the supplier portal","decision":"rule","inputs":"structured","systems":["Google Sheets","Supplier portal"],"flags":[],"volume":12,"minutes":30,"after":["S-12"],"evidence":{"source":"SOP-4","quote":"reorders from the supplier portal when stock is low"},"volume_quote":{"source":"INT-3","quote":"Supply orders are about 12 a month"},"minutes_quote":{"source":"INT-3","quote":"take 30 minutes in the portal because it has no bulk upload"},"problems":[],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-4","line":1},"volume_source":{"source":"INT-3","line":2},"minutes_source":{"source":"INT-3","line":2}}],"baseline":{"steps":[{"id":"S-01","workflow":"W1","lane":"Coordinator","name":"Read quote requests and key them into HubSpot","decision":"extract","inputs":"unstructured","systems":["Gmail","HubSpot"],"flags":["customer_facing"],"volume":85,"minutes":12,"after":[],"evidence":{"source":"SOP-1","quote":"copies the site address, floor area, rooms and cleaning frequency into HubSpot"},"volume_quote":{"source":"INT-1","quote":"We get about 85 quote requests a month"},"minutes_quote":{"source":"INT-1","quote":"around 12 minutes just to read and key in"},"problems":[],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-1","line":1},"volume_source":{"source":"INT-1","line":0},"minutes_source":{"source":"INT-1","line":0},"score":{"pick":"agent","why":"Unstructured input: Claude reads it and a person reviews before anything is written.","hours":17.0,"saved":11.9,"value":5426,"days":6,"build":4800,"run":51,"payback":10.7,"fit":68,"risk":"medium","priority":1.12}},{"id":"S-02","workflow":"W1","lane":"Coordinator","name":"Ask the client for missing floor area","decision":"rule","inputs":"structured","systems":["Gmail","HubSpot"],"flags":["customer_facing"],"volume":30,"minutes":8,"after":["S-01"],"evidence":{"source":"SOP-1","quote":"Requests often leave out the floor area, so the coordinator emails the client to ask."},"volume_quote":null,"minutes_quote":null,"problems":[{"level":"estimate","text":"30 a month is an estimate; nobody said it. Confirm it with the client."},{"level":"estimate","text":"8 minutes is an estimate; nobody said it. Confirm it with the client."}],"confirmed":{"volume":false,"minutes":false},"source":{"source":"SOP-1","line":2},"volume_suggest":{"value":150,"source":"INT-2","line":2},"minutes_suggest":{"value":150,"source":"INT-2","line":2},"score":{"pick":"workflow","why":"Rule-based with structured data and APIs on both ends.","hours":4.0,"saved":3.6,"value":1642,"days":3,"build":2400,"run":300,"payback":21.5,"fit":85,"risk":"medium","priority":0.56}},{"id":"S-03","workflow":"W1","lane":"Coordinator","name":"Price the quote from the price sheet","decision":"rule","inputs":"structured","systems":["Google Sheets","HubSpot"],"flags":[],"volume":85,"minutes":25,"after":["S-01"],"evidence":{"source":"SOP-1","quote":"Pricing is automatic in HubSpot once the area is known."},"volume_quote":{"source":"INT-1","quote":"We get about 85 quote requests a month"},"minutes_quote":{"source":"INT-1","quote":"about 25 minutes a quote with the extras"},"problems":[{"level":"block","text":"The quoted evidence isn't in the sources. The model may have made it up."}],"confirmed":{"volume":true,"minutes":true},"source":null,"evidence_suggest":{"source":"SOP-1","line":4,"text":"The quote is priced from the price sheet in Google Sheets: rate per square metre by frequency, plus extras."},"volume_source":{"source":"INT-1","line":0},"minutes_source":{"source":"INT-1","line":1},"score":{"pick":"workflow","why":"Rule-based with structured data and APIs on both ends.","hours":35.4,"saved":31.9,"value":14535,"days":3,"build":2400,"run":300,"payback":2.0,"fit":92,"risk":"low","priority":5.93}},{"id":"S-04","workflow":"W1","lane":"Operations Director","name":"Approve discounts over 10%","decision":"judgement","inputs":"structured","systems":["HubSpot"],"flags":["money"],"volume":10,"minutes":10,"after":["S-03"],"evidence":{"source":"INT-1","quote":"I approve the big discounts myself. That has to stay with me"},"volume_quote":null,"minutes_quote":null,"problems":[{"level":"estimate","text":"10 a month is an estimate; nobody said it. Confirm it with the client."},{"level":"estimate","text":"10 minutes is an estimate; nobody said it. Confirm it with the client."}],"confirmed":{"volume":false,"minutes":false},"source":{"source":"INT-1","line":2},"volume_suggest":null,"minutes_suggest":null,"score":{"pick":"leave","why":"Only 1.7 hours a month: not worth building.","hours":1.7,"saved":0.0,"value":0,"days":0,"build":0,"run":0,"payback":null,"fit":48,"risk":"high","priority":0}},{"id":"S-05","workflow":"W1","lane":"Coordinator","name":"Create the client in Xero and sites in Deputy","decision":"rule","inputs":"structured","systems":["HubSpot","Xero","Deputy"],"flags":[],"volume":20,"minutes":15,"after":["S-01"],"evidence":{"source":"SOP-1","quote":"the coordinator creates the client in Xero and the sites in Deputy"},"volume_quote":null,"minutes_quote":null,"problems":[{"level":"estimate","text":"20 a month is an estimate; nobody said it. Confirm it with the client."},{"level":"estimate","text":"15 minutes is an estimate; nobody said it. Confirm it with the client."}],"confirmed":{"volume":false,"minutes":false},"source":{"source":"SOP-1","line":6},"volume_suggest":{"value":150,"source":"INT-2","line":2},"minutes_suggest":{"value":150,"source":"INT-2","line":2},"score":{"pick":"workflow","why":"Rule-based with structured data and APIs on both ends.","hours":5.0,"saved":4.5,"value":2052,"days":4,"build":3200,"run":300,"payback":21.9,"fit":85,"risk":"low","priority":0.55}},{"id":"S-06","workflow":"W2","lane":"Finance","name":"Build monthly invoices from the shift export","decision":"rule","inputs":"structured","systems":["Deputy","Xero"],"flags":["money"],"volume":140,"minutes":6,"after":[],"evidence":{"source":"SOP-2","quote":"Invoices are built in Xero from the shift export, one per client site."},"volume_quote":{"source":"INT-2","quote":"Invoicing day is about 140 invoices"},"minutes_quote":{"source":"INT-2","quote":"maybe 6 minutes each once the export is clean"},"problems":[],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-2","line":1},"volume_source":{"source":"INT-2","line":0},"minutes_source":{"source":"INT-2","line":0},"score":{"pick":"workflow","why":"Rule-based with structured data and APIs on both ends.","hours":14.0,"saved":12.6,"value":5746,"days":3,"build":2400,"run":300,"payback":5.3,"fit":100,"risk":"medium","priority":2.27}},{"id":"S-06b","workflow":"W2","lane":"Finance","name":"Build invoices in Xero from Deputy shifts","decision":"rule","inputs":"structured","systems":["Deputy","Xero"],"flags":["money"],"volume":140,"minutes":6,"after":[],"evidence":{"source":"SOP-2","quote":"finance exports completed shifts from Deputy"},"volume_quote":{"source":"INT-2","quote":"Invoicing day is about 140 invoices"},"minutes_quote":{"source":"INT-2","quote":"maybe 6 minutes each once the export is clean"},"problems":[{"level":"block","text":"Same step as S-06 (Build monthly invoices from the shift export). Counted once."}],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-2","line":0},"volume_source":{"source":"INT-2","line":0},"minutes_source":{"source":"INT-2","line":0},"duplicate_of":"S-06","excluded":true,"score":{"pick":"workflow","why":"Rule-based with structured data and APIs on both ends.","hours":14.0,"saved":12.6,"value":5746,"days":3,"build":2400,"run":300,"payback":5.3,"fit":100,"risk":"medium","priority":2.27}},{"id":"S-07","workflow":"W2","lane":"Finance","name":"Chase overdue invoices","decision":"extract","inputs":"semi","systems":["Xero","Gmail"],"flags":["customer_facing","money"],"volume":120,"minutes":15,"after":["S-06"],"evidence":{"source":"SOP-2","quote":"Overdue invoices are chased at 7, 14 and 30 days by email, then by phone."},"volume_quote":{"source":"INT-2","quote":"I chase about 120 overdue invoices a month"},"minutes_quote":{"source":"INT-2","quote":"Writing the emails takes 15 minutes each"},"problems":[{"level":"block","text":"The volume quote isn't in the sources; INT-2 says 60."},{"level":"fixed","text":"Marked as a step that moves or decides money: the sources say so."}],"confirmed":{"volume":false,"minutes":true},"source":{"source":"SOP-2","line":2},"volume_suggest":{"value":60,"source":"INT-2","line":1},"minutes_source":{"source":"INT-2","line":1},"score":{"pick":"assist","why":"A person must decide: it goes to customers and moves or decides money.","hours":30.0,"saved":12.0,"value":5472,"days":4,"build":3200,"run":43,"payback":7.1,"fit":81,"risk":"high","priority":1.7}},{"id":"S-08","workflow":"W2","lane":"Finance","name":"Match bank payments to invoices","decision":"rule","inputs":"semi","systems":["Xero"],"flags":["money","sensitive"],"volume":150,"minutes":4,"after":["S-06"],"evidence":{"source":"SOP-2","quote":"Payments arrive by bank transfer and are matched to invoices in Xero by hand."},"volume_quote":{"source":"INT-2","quote":"Matching payments is around 150 a month"},"minutes_quote":{"source":"INT-2","quote":"150 a month, 4 minutes each"},"problems":[{"level":"fixed","text":"Marked as a step that moves or decides money: the sources say so."},{"level":"fixed","text":"Marked as a step that touches sensitive data: the sources say so."}],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-2","line":3},"volume_source":{"source":"INT-2","line":2},"minutes_source":{"source":"INT-2","line":2},"score":{"pick":"assist","why":"A person must decide: it moves or decides money and touches sensitive data.","hours":10.0,"saved":4.0,"value":1824,"days":3,"build":2400,"run":54,"payback":16.3,"fit":90,"risk":"high","priority":0.74}},{"id":"S-09","workflow":"W3","lane":"Scheduler","name":"Handle shift swap requests","decision":"rule","inputs":"unstructured","systems":["WhatsApp","Deputy"],"flags":[],"volume":220,"minutes":6,"after":[],"evidence":{"source":"SOP-3","quote":"The scheduler checks the other cleaner is free and qualified for the site, then updates Deputy."},"volume_quote":{"source":"INT-3","quote":"around 220 a month on WhatsApp"},"minutes_quote":{"source":"INT-3","quote":"Each takes me about 6 minutes to check and update."},"problems":[],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-3","line":0},"volume_source":{"source":"INT-3","line":0},"minutes_source":{"source":"INT-3","line":0},"score":{"pick":"agent","why":"Unstructured input: Claude reads it and a person reviews before anything is written.","hours":22.0,"saved":15.4,"value":7022,"days":6,"build":4800,"run":132,"payback":8.4,"fit":85,"risk":"low","priority":1.44}},{"id":"S-10","workflow":"W3","lane":"Scheduler","name":"Find cover for sick calls","decision":"judgement","inputs":"unstructured","systems":["WhatsApp","Deputy"],"flags":["urgent"],"volume":45,"minutes":20,"after":[],"evidence":{"source":"INT-1","quote":"Finding cover is a judgement call: who is close, who is trained for a clinic"},"volume_quote":{"source":"INT-1","quote":"We get about 45 sick calls a month"},"minutes_quote":{"source":"INT-1","quote":"each one is 20 minutes of phoning around"},"problems":[{"level":"fixed","text":"The sources call this a judgement call, so it's scored as one, not as a rule."}],"confirmed":{"volume":true,"minutes":true},"source":{"source":"INT-1","line":3},"volume_source":{"source":"INT-1","line":4},"minutes_source":{"source":"INT-1","line":4},"score":{"pick":"assist","why":"A person must decide: it's a judgement call.","hours":15.0,"saved":6.0,"value":2736,"days":4,"build":3200,"run":16,"payback":14.1,"fit":40,"risk":"medium","priority":0.85}},{"id":"S-11","workflow":"W3","lane":"Supervisors","name":"Approve weekly timesheets","decision":"judgement","inputs":"structured","systems":["Deputy"],"flags":["money"],"volume":12,"minutes":20,"after":[],"evidence":{"source":"SOP-3","quote":"Timesheets are approved weekly in Deputy by the area supervisors."},"volume_quote":null,"minutes_quote":null,"problems":[{"level":"estimate","text":"12 a month is an estimate; nobody said it. Confirm it with the client."},{"level":"estimate","text":"20 minutes is an estimate; nobody said it. Confirm it with the client."}],"confirmed":{"volume":false,"minutes":false},"source":{"source":"SOP-3","line":2},"volume_suggest":null,"minutes_suggest":null,"score":{"pick":"assist","why":"A person must decide: it's a judgement call.","hours":4.0,"saved":1.6,"value":730,"days":3,"build":2400,"run":4,"payback":39.7,"fit":48,"risk":"high","priority":0.3}},{"id":"S-12","workflow":"W4","lane":"Site leads","name":"Count stock on paper","decision":"rule","inputs":"structured","systems":["Paper forms"],"flags":[],"volume":60,"minutes":15,"after":[],"evidence":{"source":"SOP-4","quote":"Site leads count stock on a paper form every Friday."},"volume_quote":null,"minutes_quote":null,"problems":[{"level":"estimate","text":"60 a month is an estimate; nobody said it. Confirm it with the client."},{"level":"estimate","text":"15 minutes is an estimate; nobody said it. Confirm it with the client."}],"confirmed":{"volume":false,"minutes":false},"source":{"source":"SOP-4","line":0},"volume_suggest":null,"minutes_suggest":null,"score":{"pick":"leave","why":"Paper forms has no API; screen-scraping would be brittle for 15 hours a month.","hours":15.0,"saved":0.0,"value":0,"days":0,"build":0,"run":0,"payback":null,"fit":72,"risk":"low","priority":0}},{"id":"S-13","workflow":"W4","lane":"Office","name":"Reorder supplies in the supplier portal","decision":"rule","inputs":"structured","systems":["Google Sheets","Supplier portal"],"flags":[],"volume":12,"minutes":30,"after":["S-12"],"evidence":{"source":"SOP-4","quote":"reorders from the supplier portal when stock is low"},"volume_quote":{"source":"INT-3","quote":"Supply orders are about 12 a month"},"minutes_quote":{"source":"INT-3","quote":"take 30 minutes in the portal because it has no bulk upload"},"problems":[],"confirmed":{"volume":true,"minutes":true},"source":{"source":"SOP-4","line":1},"volume_source":{"source":"INT-3","line":2},"minutes_source":{"source":"INT-3","line":2},"score":{"pick":"leave","why":"Supplier portal has no API; screen-scraping would be brittle for 6 hours a month.","hours":6.0,"saved":0.0,"value":0,"days":0,"build":0,"run":0,"payback":null,"fit":68,"risk":"low","priority":0}}],"roadmap":{"sprints":[["S-06","S-09","S-11"],["S-01","S-10"],["S-08","S-02","S-05"]],"used":[12,10,10],"later":[]},"workflows":[{"id":"W1","name":"Quote to contract","lanes":["Coordinator","Operations Director"]},{"id":"W2","name":"Invoicing and collections","lanes":["Finance"]},{"id":"W3","name":"Rostering","lanes":["Scheduler","Supervisors"]},{"id":"W4","name":"Supplies","lanes":["Site leads","Office"]}],"summary":"Halden loses most staff time in three places: keying in quote requests, chasing and matching payments, and shift swaps on WhatsApp. Pricing and invoicing are mechanical once data is clean. Sick cover and discount approval are judgement calls that should stay with people."},"evals":{"planted":[{"step":"S-03","mistake":"evidence quoted from nowhere","caught":true},{"step":"S-06b","mistake":"the same step listed twice","caught":true},{"step":"S-07","mistake":"a volume the sources don't give (120 for 60)","caught":true},{"step":"S-08","mistake":"payments labelled low-risk and fully automatable","caught":true},{"step":"S-10","mistake":"a judgement call labelled as a rule","caught":true}],"false_alarms":[],"guards":{"blocked_steps_not_planned":true,"low_volume_left_alone":true,"no_api_left_alone":true,"dependencies_respected":true,"sprint_capacity_respected":true,"no_publish_with_open_estimates":true,"only_client_confirms":true,"override_needs_a_reason":true,"publish_when_settled":true,"edit_withdraws_published_report":true},"ok":true}};</script>
+<script>/* Browser copy of the parts of waypoint/audit.py that rerun when someone edits the audit:
+   applying edits, scoring, picks and the roadmap. tests/test_parity.py requires the same
+   results as Python for the same edits and settings. */
+var WaypointScoring = (function () {
+  "use strict";
+  var PEOPLE, PICKS, TOOLS;
+  var RISK = { money: "moves or decides money", sensitive: "touches sensitive data", customer_facing: "goes to customers", urgent: "is time-critical" };
+  function init(D) { PEOPLE = D.people; PICKS = D.picks; TOOLS = D.tools; }
+  function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  function pyRound(x) {   // Python's round() to an integer: half to even
+    var r = Math.round(x);
+    if (Math.abs(x % 1) === 0.5) r = 2 * Math.round(x / 2);
+    return r;
+  }
+  function f1(x) { return (Math.round(x * 10) / 10).toFixed(1); }
+  function risk(s) {
+    var f = s.flags, has = function (k) { return f.indexOf(k) >= 0; };
+    if (has("money") && (has("sensitive") || s.decision !== "rule")) return "high";
+    if (has("money") || has("sensitive") || f.length >= 2) return (!has("money") || s.decision === "rule") ? "medium" : "high";
+    return f.length ? "medium" : "low";
+  }
+  function fit(s, w) {
+    var d = { rule: 1, extract: 0.7, judgement: 0 }[s.decision], i = { structured: 1, semi: 0.6, unstructured: 0.4 }[s.inputs];
+    var apis = s.systems.map(function (t) { return TOOLS[t].api; });
+    var sy = apis.every(Boolean) ? 1 : apis.some(Boolean) ? 0.5 : 0, v = s.volume;
+    var vo = v >= 100 ? 1 : v >= 50 ? 0.7 : v >= 20 ? 0.4 : 0.1;
+    return pyRound(w.decision * d + w.inputs * i + w.systems * sy + w.volume * vo);
+  }
+  function pick(s, st) {
+    var hours = s.volume * s.minutes / 60, r = risk(s), apis = s.systems.map(function (t) { return TOOLS[t].api; });
+    if (hours < st.min_hours) return ["leave", "Only " + f1(hours) + " hours a month: not worth building."];
+    if (!apis.every(Boolean) && s.decision === "rule" && hours < 20) {
+      var missing = s.systems.filter(function (t) { return !TOOLS[t].api; });
+      return ["leave", missing.join(", ") + " " + (missing.length === 1 ? "has" : "have") + " no API; screen-scraping would be brittle for " + pyRound(hours) + " hours a month."];
+    }
+    if (s.decision === "judgement") return ["assist", "A person must decide: it's a judgement call."];
+    if (r === "high") return ["assist", "A person must decide: it " + s.flags.slice().sort().filter(function (f) { return RISK[f]; }).map(function (f) { return RISK[f]; }).join(" and ") + "."];
+    if (s.inputs === "unstructured" || s.decision === "extract") return ["agent", "Unstructured input: Claude reads it and a person reviews before anything is written."];
+    return ["workflow", "Rule-based with structured data and APIs on both ends."];
+  }
+  function score(s, st) {
+    var pw = s.override || pick(s, st), p = pw[0], P = PICKS[p];
+    var hours = s.volume * s.minutes / 60, saved = hours * P.share, value = pyRound(saved * 12 * st.loaded_rate);
+    var days = p === "leave" ? 0 : P.base_days + Math.max(0, s.systems.length - 1), build = days * st.day_rate;
+    var run = (P.run_year || 0) + pyRound((P.run_per_item || 0) * s.volume * 12), net = value - run;
+    return { pick: p, why: pw[1], hours: pyRound(hours * 10) / 10, saved: pyRound(saved * 10) / 10, value: value, days: days, build: build, run: run,
+             payback: net > 0 && build ? pyRound(build * 120 / net) / 10 : null, fit: fit(s, st.weights), risk: risk(s), priority: build ? pyRound(net * 100 / build) / 100 : 0 };
+  }
+  function blockedStep(s) { return s.problems.some(function (p) { return p.level === "block"; }); }
+  function roadmap(steps, st) {
+    var todo = steps.filter(function (s) { return s.score.pick !== "leave" && !s.excluded && !blockedStep(s); });
+    var eff = {}; todo.forEach(function (s) { eff[s.id] = s.score.priority; });
+    for (var n = 0; n < todo.length; n++) todo.forEach(function (s) { (s.after || []).forEach(function (d) { if (d in eff && eff[d] < eff[s.id]) eff[d] = eff[s.id]; }); });
+    todo.sort(function (a, b) {
+      if (eff[b.id] !== eff[a.id]) return eff[b.id] - eff[a.id];
+      var ad = (a.after || []).length ? 1 : 0, bd = (b.after || []).length ? 1 : 0;
+      if (ad !== bd) return ad - bd;
+      return a.id < b.id ? -1 : 1;
+    });
+    var placed = {}, sprints = [[], [], []], used = [0, 0, 0], ids = {}, byId = {};
+    todo.forEach(function (s) { ids[s.id] = 1; });
+    steps.forEach(function (s) { byId[s.id] = s; });
+    for (var r = 0; r < todo.length; r++) {
+      todo.forEach(function (s) {
+        if (s.id in placed) return;
+        var deps = (s.after || []).filter(function (d) { return ids[d]; });
+        if (deps.some(function (d) { return !(d in placed); })) return;
+        var start = Math.min(2, Math.max.apply(null, deps.map(function (d) { return placed[d] + (byId[d].score.days ? 1 : 0); }).concat([0])));
+        for (var k = start; k < 3; k++) {
+          if (used[k] + s.score.days <= st.sprint_days) { placed[s.id] = k; used[k] += s.score.days; sprints[k].push(s.id); return; }
+        }
+        placed[s.id] = 3;
+      });
+    }
+    var later = todo.filter(function (s) { return placed[s.id] === 3 || !(s.id in placed); }).map(function (s) { return s.id; });
+    return { sprints: sprints, used: used, later: later };
+  }
+  // checked: the steps as audit.check() returned them (no edits). Mirrors audit.build().
+  function build(checked, edits, st) {
+    var steps = checked.map(function (c0) {
+      var s = clone(c0), e = (edits || {})[s.id] || {}, orig = { volume: c0.volume, minutes: c0.minutes };
+      if (e.evidence) {
+        s.source = { source: e.evidence.source, line: e.evidence.line };
+        s.problems = s.problems.filter(function (p) { return p.text.indexOf("The quoted evidence") !== 0; });
+      }
+      ["volume", "minutes"].forEach(function (k) {
+        if (!e[k]) return;
+        s[k] = e[k].value; s.confirmed[k] = e[k].by;
+        var unit = k === "volume" ? "a month" : "minutes";
+        s.problems = s.problems.filter(function (p) { return !(p.text.indexOf("The " + k + " quote") === 0 || p.text.indexOf(orig[k] + " " + unit) === 0); });
+        if (PEOPLE[e[k].by].role !== "client") s.problems.push({ level: "assumption", text: s[k] + " " + unit + ": " + PEOPLE[e[k].by].name + "'s estimate, shown as an assumption in the report." });
+      });
+      if (e.override) s.override = [e.override.pick, e.override.why];
+      if (s.duplicate_of || e.exclude) s.excluded = true;
+      s.score = score(s, st);
+      return s;
+    });
+    return { steps: steps, roadmap: roadmap(steps, st) };
+  }
+  function blockers(steps) {
+    var out = [];
+    steps.forEach(function (s) { if (s.excluded) return; s.problems.forEach(function (p) { if (p.level === "block" || p.level === "estimate") out.push({ step: s.id, text: p.text }); }); });
+    return out;
+  }
+  return { init: init, build: build, score: score, blockers: blockers, risk: risk };
+})();
+if (typeof module !== "undefined") module.exports = WaypointScoring;
+</script>
+<script>/* Waypoint demo. The checked steps come from Python; every edit re-runs web/scoring.js
+   (kept identical to audit.py by a parity test), so scores, picks and the roadmap move live. */
+(function () {
+  "use strict";
+  var D = window.WAYPOINT, W = window.WaypointScoring;
+  W.init(D);
+  var S = { user: "alex", view: "map", step: null, src: "SOP-1", edits: {}, settings: JSON.parse(JSON.stringify(D.settings)), log: [], published: null, A: null };
+  var $ = function (s) { return document.querySelector(s); };
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+  var usd = function (v) { return "$" + Math.round(v).toLocaleString("en-US"); };
+  var COL = { workflow: ["var(--wf)", "var(--wf-soft)"], agent: ["var(--ag)", "var(--ag-soft)"], assist: ["var(--as)", "var(--as-soft)"], leave: ["var(--lv)", "var(--lv-soft)"] };
+  var SHORT = { workflow: "Make / Zapier", agent: "Claude agent", assist: "AI assists", leave: "Leave as is" };
+  var LVL = { block: "Blocked", estimate: "Estimate", fixed: "Corrected", assumption: "Assumption" };
+  function toast(t) { var el = $("#toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove("show"); }, 2800); }
+  function recompute() { S.A = W.build(D.checked, S.edits, S.settings); }
+  function step(id) { return S.A.steps.filter(function (s) { return s.id === id; })[0]; }
+  function name(u) { return D.people[u].name; }
+  function client() { return D.people[S.user].role === "client"; }
+  function edit(id, key, val, what) {
+    (S.edits[id] = S.edits[id] || {})[key] = val;
+    if (S.published) { S.published = null; what += " The published report was withdrawn; publish again when ready."; }
+    S.log.push({ who: S.user, what: what }); recompute(); toast(what); render();
+  }
+  function live(s) { return !s.excluded; }
+  function totals() {
+    var plan = [].concat.apply([], S.A.roadmap.sprints).map(step), v = 0, b = 0, h = 0, r = 0;
+    plan.forEach(function (s) { v += s.score.value; b += s.score.build; h += s.score.saved; r += s.score.run; });
+    return { value: v, build: b, hours: h, run: r, payback: v - r > 0 ? b / ((v - r) / 12) : null, n: plan.length };
+  }
+  function srcLine(ref) { return ref ? D.sources[ref.source].lines[ref.line] : null; }
+  function cite(ref) { return ref ? ref.source + " · line " + (ref.line + 1) : ""; }
+
+  /* ------------------------------------------------------------ chrome */
+  function chrome() {
+    $("#client").textContent = D.client.name;
+    $("#who").innerHTML = ["alex", "rita"].map(function (u) { return '<button data-user="' + u + '" class="' + (S.user === u ? "on" : "") + '" title="' + esc(D.people[u].title) + '">' + esc(name(u).split(" ")[0]) + " · " + (u === "alex" ? "Consultant" : "Client") + "</button>"; }).join("");
+    document.querySelectorAll("#nav a").forEach(function (a) { a.classList.toggle("on", a.dataset.v === S.view); });
+    var b = W.blockers(S.A.steps), t = totals();
+    $("#status").innerHTML = (S.published ? '<span class="st pub">Published to ' + esc(D.people.rita.name.split(" ")[0]) + "</span>" : '<span class="st draft">Draft</span>') +
+      "<span>" + (b.length ? b.length + " thing" + (b.length !== 1 ? "s" : "") + ' to settle before the report can go out · <a href="#report">see what</a>' : S.published ? "Any edit withdraws it." : "Ready to publish") + "</span>" +
+      '<span class="kpi"><span>Plan saves <b>' + Math.round(t.hours) + " h</b>/month</span><span>worth <b>" + usd(t.value) + "</b>/yr</span><span>build <b>" + usd(t.build) + "</b></span><span>payback <b>" + (t.payback ? t.payback.toFixed(1) + " mo" : "—") + "</b></span></span>";
+  }
+
+  /* ------------------------------------------------------------ process map */
+  function cols(wf) {   // one column per step, in the order work flows (a step after what it depends on)
+    var steps = S.A.steps.filter(function (s) { return s.workflow === wf.id; }), depth = {};
+    for (var n = 0; n < steps.length; n++) steps.forEach(function (s) {
+      var c = 0; (s.after || []).forEach(function (d) { if (depth[d] != null) c = Math.max(c, depth[d] + 1); }); depth[s.id] = c;
+    });
+    var order = steps.slice().sort(function (a, b) { return depth[a.id] - depth[b.id] || (a.id < b.id ? -1 : 1); }), col = {};
+    order.forEach(function (s, i) { col[s.id] = i; });
+    return { steps: steps, col: col, n: steps.length };
+  }
+  function nodeHTML(s, c) {
+    var sc = s.score, cl = COL[sc.pick], counts = {};
+    s.problems.forEach(function (p) { counts[p.level] = (counts[p.level] || 0) + 1; });
+    return '<button class="node' + (S.step === s.id ? " sel" : "") + (s.excluded ? " ex" : "") + '" data-step="' + s.id + '" style="--c:' + cl[0] + ";--cs:" + cl[1] + ";grid-column:" + (c + 1) + '">' +
+      '<div class="id">' + s.id + (s.excluded ? (s.duplicate_of ? " · duplicate of " + s.duplicate_of : " · left out") : "") + '</div><div class="nm">' + esc(s.name) + '</div><div class="meta"><span class="pk">' + SHORT[sc.pick] + '</span><span class="num">' + sc.hours + ' h/mo</span><span class="rd ' + sc.risk + '" title="' + sc.risk + ' risk"></span>' + (sc.value ? '<span class="num">' + usd(sc.value) + "/yr</span>" : "") + "</div>" +
+      (Object.keys(counts).length ? '<div class="badges">' + Object.keys(counts).map(function (k) { return '<span class="bd ' + k + '">' + counts[k] + " " + LVL[k].toLowerCase() + "</span>"; }).join("") + "</div>" : "") + "</button>";
+  }
+  function renderMap() {
+    var h = '<h1>How Halden works today</h1><p class="sub">Claude mapped these workflows from the SOPs and interviews. Code checked every step against the sources, scored it and picked what to build. Click a step to see the evidence and change anything.</p>';
+    h += '<div class="legend">' + Object.keys(SHORT).map(function (k) { return '<span><i class="sw" style="background:' + COL[k][0] + '"></i>' + esc(D.picks[k].label) + "</span>"; }).join("") + '<span><i class="rd low"></i> low <i class="rd medium"></i> medium <i class="rd high"></i> high risk</span></div>';
+    D.workflows.forEach(function (wf) {
+      var c = cols(wf), hrs = 0, val = 0;
+      c.steps.forEach(function (s) { if (live(s)) { hrs += s.score.hours; val += s.score.value; } });
+      h += '<section class="wf" data-wf="' + wf.id + '"><header><h2>' + esc(wf.name) + '</h2><span class="tot">Today <b>' + Math.round(hrs) + " h</b>/month · recoverable <b>" + usd(val) + '</b>/yr</span></header><div class="lanes"><svg class="wires"></svg>' +
+        wf.lanes.map(function (ln) {
+          return '<div class="lane"><div class="ln">' + esc(ln) + '</div><div class="track" style="--cols:' + c.n + '">' + c.steps.filter(function (s) { return s.lane === ln; }).map(function (s) { return nodeHTML(s, c.col[s.id]); }).join("") + "</div></div>";
+        }).join("") + "</div></section>";
+    });
+    $("#view").innerHTML = h;
+    requestAnimationFrame(wires);
+  }
+  function wires() {
+    document.querySelectorAll(".wf").forEach(function (sec) {
+      var box = sec.querySelector(".lanes"), svg = sec.querySelector("svg.wires"), r0 = box.getBoundingClientRect(), p = "";
+      S.A.steps.filter(function (s) { return s.workflow === sec.dataset.wf; }).forEach(function (s) {
+        (s.after || []).forEach(function (d) {
+          var a = sec.querySelector('[data-step="' + d + '"]'), b = sec.querySelector('[data-step="' + s.id + '"]');
+          if (!a || !b) return;
+          var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+          var x1 = ra.right - r0.left, y1 = ra.top + ra.height / 2 - r0.top, x2 = rb.left - r0.left, y2 = rb.top + rb.height / 2 - r0.top, mx = (x1 + x2) / 2;
+          p += '<path d="M' + x1 + " " + y1 + " C" + mx + " " + y1 + " " + mx + " " + y2 + " " + (x2 - 6) + " " + y2 + '" stroke="#9aa3bd" stroke-width="1.6" fill="none"/><path d="M' + (x2 - 8) + " " + (y2 - 4) + " L" + (x2 - 1) + " " + y2 + " L" + (x2 - 8) + " " + (y2 + 4) + 'Z" fill="#9aa3bd"/>';
+        });
+      });
+      svg.setAttribute("width", r0.width); svg.setAttribute("height", r0.height); svg.innerHTML = p;
+    });
+  }
+
+  /* ------------------------------------------------------------ step drawer */
+  function drawer() {
+    var el = $("#drawer"), s = S.step && step(S.step);
+    document.body.classList.toggle("drawer-open", !!s);
+    el.classList.toggle("open", !!s);
+    if (!s) { el.innerHTML = ""; return; }
+    var sc = s.score, cl = COL[sc.pick], wf = D.workflows.filter(function (w) { return w.id === s.workflow; })[0];
+    var h = '<div class="dh"><button class="x" data-act="close" title="Close (Esc)">✕</button><div class="lbl">' + s.id + " · " + esc(wf.name) + " · " + esc(s.lane) + "</div><h2>" + esc(s.name) + "</h2></div>";
+    if (s.problems.length) h += '<div class="dsec"><div class="lbl">What the checks found</div><ul class="probs">' + s.problems.map(function (p) {
+      var act = "";
+      if (p.level === "block" && p.text.indexOf("The quoted evidence") === 0 && s.evidence_suggest && !client())
+        act = '<div class="act"><button class="btn sm primary" data-act="use-source" data-src="' + s.evidence_suggest.source + '" data-line="' + s.evidence_suggest.line + '">Use ' + s.evidence_suggest.source + " line " + (s.evidence_suggest.line + 1) + '</button></div><div class="quote" style="margin-top:6px">“' + esc(s.evidence_suggest.text) + "”</div>";
+      ["volume", "minutes"].forEach(function (k) {
+        var sug = s[k + "_suggest"];
+        if (p.text.indexOf("The " + k + " quote") === 0 && sug) act = '<div class="act"><button class="btn sm primary" data-act="set-num" data-k="' + k + '" data-v="' + sug.value + '">Use ' + sug.value + " from " + sug.source + "</button></div>";
+        if (p.level === "estimate" && p.text.indexOf(s[k] + (k === "volume" ? " a month" : " minutes")) === 0 && client()) act = '<div class="act"><button class="btn sm client" data-act="confirm">Confirm both numbers</button></div>';
+      });
+      return '<li class="' + p.level + '"><b>' + LVL[p.level] + ".</b> " + esc(p.text) + act + "</li>";
+    }).join("") + "</ul></div>";
+    h += '<div class="dsec"><div class="lbl">Evidence</div>' + (s.source ? '<div class="quote">“' + esc(srcLine(s.source)) + "”<small>" + esc(D.sources[s.source.source].title) + " · line " + (s.source.line + 1) + "</small></div>" : '<p style="color:var(--high);margin:0;font-size:13px">No line in the sources backs this step yet.</p>') + "</div>";
+    h += '<div class="dsec"><div class="lbl">Numbers</div><div class="nums">' + ["volume", "minutes"].map(function (k) {
+      var c = s.confirmed[k], ref = s[k + "_source"];
+      var st = c === true ? "From " + cite(ref) : c ? (D.people[c].role === "client" ? "Confirmed by " + name(c) : name(c) + "’s estimate") : "Estimate, not in the sources";
+      return '<div class="nb"><div class="v">' + s[k] + '</div><div class="s">' + (k === "volume" ? "a month" : "minutes each") + '</div><div class="s ' + (c ? "ok" : "no") + '">' + esc(st) + '</div><div style="margin-top:6px;display:flex;gap:4px"><input type="number" min="1" id="in-' + k + '" value="' + s[k] + '"><button class="btn sm" data-act="set-num" data-k="' + k + '">Set</button></div></div>';
+    }).join("") + '</div><p style="font-size:12px;color:var(--mute);margin:8px 0 0">' + (client() ? "Numbers you set or confirm count as confirmed by Halden." : "Numbers you set show in the report as your assumptions until Rita confirms them.") + "</p></div>";
+    var w = S.settings.weights, apis = s.systems.map(function (t) { return D.tools[t].api; });
+    var parts = [["Decision", w.decision * { rule: 1, extract: 0.7, judgement: 0 }[s.decision], w.decision, s.decision], ["Inputs", w.inputs * { structured: 1, semi: 0.6, unstructured: 0.4 }[s.inputs], w.inputs, s.inputs],
+      ["Systems", w.systems * (apis.every(Boolean) ? 1 : apis.some(Boolean) ? 0.5 : 0), w.systems, apis.every(Boolean) ? "all have APIs" : "missing APIs"], ["Volume", w.volume * (s.volume >= 100 ? 1 : s.volume >= 50 ? 0.7 : s.volume >= 20 ? 0.4 : 0.1), w.volume, s.volume + "/mo"]];
+    h += '<div class="dsec"><div class="lbl">Automation fit ' + sc.fit + '/100</div><div class="bars">' + parts.map(function (p) { return '<div class="b"><span>' + p[0] + ' <small style="color:var(--faint)">' + esc(p[3]) + '</small></span><div class="t"><i style="width:' + (100 * p[1] / p[2]) + '%"></i></div><span class="num">' + Math.round(p[1]) + "</span></div>"; }).join("") + "</div>" +
+      '<div class="chips" style="margin-top:8px">' + s.systems.map(function (t) { return '<span class="chip' + (D.tools[t].api ? "" : " noapi") + '">' + esc(t) + (D.tools[t].api ? "" : " · no API") + "</span>"; }).join("") + s.flags.map(function (f) { return '<span class="chip" style="background:var(--bad-soft);color:#991b1b">' + f.replace("_", " ") + "</span>"; }).join("") + "</div></div>";
+    h += '<div class="dsec"><div class="lbl">Recommendation</div><div class="pickbox" style="--c:' + cl[0] + ";--cs:" + cl[1] + '"><b>' + esc(D.picks[sc.pick].label) + "</b>" + (s.override ? " (changed by the consultant)" : "") + '<div style="font-size:13px;margin-top:3px">' + esc(sc.why) + '</div></div><div class="kv" style="margin-top:10px">' +
+      "<span>Hours saved</span><b class=num>" + sc.saved + " h/month</b><span>Worth</span><b class=num>" + usd(sc.value) + "/yr</b><span>Build</span><b class=num>" + sc.days + " days · " + usd(sc.build) + "</b><span>Running</span><b class=num>" + usd(sc.run) + "/yr</b><span>Payback</span><b class=num>" + (sc.payback ? sc.payback + " months" : "—") + "</b><span>Risk</span><b>" + sc.risk + "</b></div>";
+    if (!client()) h += '<div class="ovr" style="margin-top:12px"><div class="lbl">Change the recommendation</div><select id="ovr-pick">' + Object.keys(D.picks).map(function (k) { return '<option value="' + k + '"' + (k === sc.pick ? " selected" : "") + ">" + esc(D.picks[k].label) + "</option>"; }).join("") + '</select><textarea id="ovr-why" rows="2" placeholder="Why? This sentence goes into the report.">' + esc(s.override ? s.override[1] : "") + '</textarea><div style="display:flex;gap:6px;margin-top:6px"><button class="btn sm primary" data-act="override">Save recommendation</button>' + (s.override ? '<button class="btn sm" data-act="clear-override">Back to the rule</button>' : "") + '<button class="btn sm" data-act="exclude" style="margin-left:auto">' + ((S.edits[s.id] || {}).exclude ? "Bring back" : "Leave out of the audit") + "</button></div></div>";
+    h += "</div>";
+    el.innerHTML = h;
+  }
+
+  /* ------------------------------------------------------------ opportunities */
+  function renderMatrix() {
+    var st = S.A.steps.filter(function (s) { return live(s) && s.score.pick !== "leave"; });
+    var Wd = 720, H = 440, L = 64, B = 44, mxV = Math.max.apply(null, st.map(function (s) { return s.score.value; })) * 1.12, mxD = Math.max.apply(null, st.map(function (s) { return s.score.days; })) + 1;
+    var X = function (d) { return L + (Wd - L - 16) * d / mxD; }, Y = function (v) { return 14 + (H - 14 - B) * (1 - v / mxV); };
+    var mid = { d: mxD / 2, v: mxV / 2 };
+    var g = '<svg viewBox="0 0 ' + Wd + " " + H + '" width="100%" role="img" aria-label="Value against effort">';
+    g += '<rect x="' + L + '" y="14" width="' + (X(mid.d) - L) + '" height="' + (Y(mid.v) - 14) + '" fill="rgba(47,91,234,.06)"/>';
+    [["Quick wins", L + 10, 32], ["Big bets", X(mid.d) + 10, 32], ["Fill-ins", L + 10, H - B - 10], ["Not now", X(mid.d) + 10, H - B - 10]].forEach(function (q) { g += '<text class="q" x="' + q[1] + '" y="' + q[2] + '">' + q[0] + "</text>"; });
+    g += '<line x1="' + X(mid.d) + '" x2="' + X(mid.d) + '" y1="14" y2="' + (H - B) + '" stroke="#dfe4ef" stroke-dasharray="4 4"/><line x1="' + L + '" x2="' + (Wd - 16) + '" y1="' + Y(mid.v) + '" y2="' + Y(mid.v) + '" stroke="#dfe4ef" stroke-dasharray="4 4"/>';
+    g += '<line x1="' + L + '" x2="' + (Wd - 16) + '" y1="' + (H - B) + '" y2="' + (H - B) + '" stroke="#9aa3bd"/><line x1="' + L + '" x2="' + L + '" y1="14" y2="' + (H - B) + '" stroke="#9aa3bd"/>';
+    for (var d = 0; d <= mxD; d += 2) g += '<text x="' + X(d) + '" y="' + (H - B + 16) + '" text-anchor="middle">' + d + "</text>";
+    [0, 0.25, 0.5, 0.75, 1].forEach(function (f) { g += '<text x="' + (L - 8) + '" y="' + (Y(mxV * f) + 4) + '" text-anchor="end">' + usd(mxV * f / 1000).replace("$", "$") + "k</text>"; });
+    g += '<text x="' + ((L + Wd) / 2) + '" y="' + (H - 6) + '" text-anchor="middle">Build days</text><text transform="rotate(-90)" x="' + (-(H - B) / 2) + '" y="14" text-anchor="middle">Value per year</text>';
+    var labels = [];
+    st.slice().sort(function (a, b) { return b.score.value - a.score.value; }).forEach(function (s) {
+      var r = 6 + Math.sqrt(s.score.saved) * 2.2, blocked = s.problems.some(function (p) { return p.level === "block"; });
+      g += '<circle data-step="' + s.id + '" cx="' + X(s.score.days) + '" cy="' + Y(s.score.value) + '" r="' + r + '" fill="' + COL[s.score.pick][0] + '" fill-opacity="' + (blocked ? 0.25 : 0.8) + '" stroke="#fff" stroke-width="1.5"' + (blocked ? ' stroke-dasharray="3 2"' : "") + "><title>" + esc(s.id + " " + s.name + ": " + usd(s.score.value) + "/yr, " + s.score.days + " days") + "</title></circle>";
+      var lx = X(s.score.days) + r + 4, ly = Y(s.score.value) + 4, anchor = "start";
+      while (labels.some(function (l) { return Math.abs(l[0] - lx) < 40 && Math.abs(l[1] - ly) < 13; })) ly += 14;   // keep labels apart
+      labels.push([lx, ly]);
+      g += '<text x="' + lx + '" y="' + ly + '" text-anchor="' + anchor + '" style="fill:var(--ink2);font-weight:600">' + s.id + "</text>";
+    });
+    g += "</svg>";
+    var ranked = st.slice().sort(function (a, b) { return b.score.priority - a.score.priority; });
+    var h = '<h1>Where the time goes back</h1><p class="sub">Each circle is a step worth building: value per year against build days, sized by hours saved a month. Faded circles are blocked until their sources are fixed.</p><div class="mx"><div class="card">' + g + '</div><div class="card"><h2>Ranked by return</h2><p class="sub" style="font-size:12.5px">Net value per year for each dollar of build.</p><ol class="rank">' +
+      ranked.map(function (s) { return '<li data-step="' + s.id + '"><i class="sw" style="background:' + COL[s.score.pick][0] + '"></i><span><b>' + s.id + "</b> " + esc(s.name) + '</span><span class="v">' + s.score.priority.toFixed(2) + "×</span></li>"; }).join("") + "</ol></div></div>";
+    $("#view").innerHTML = h;
+  }
+
+  /* ------------------------------------------------------------ roadmap */
+  function renderRoadmap() {
+    var R = S.A.roadmap, t = totals();
+    var card = function (id) {
+      var s = step(id), deps = (s.after || []).filter(function (d) { var x = step(d); return x && x.score.pick !== "leave" && live(x); });
+      return '<div class="rc" data-step="' + id + '" style="--c:' + COL[s.score.pick][0] + '"><div class="nm">' + esc(s.name) + '</div><div class="m"><span class="num">' + s.score.days + ' days</span><span class="num">' + usd(s.score.value) + '/yr</span><span>' + SHORT[s.score.pick] + "</span></div>" + (deps.length ? '<div class="dep">after ' + deps.join(", ") + "</div>" : "") + "</div>";
+    };
+    var h = '<h1>The next 90 days</h1><p class="sub">Highest return first, a step after the steps it depends on, and no more than ' + S.settings.sprint_days + ' build days in each 30-day sprint. Change the capacity under Rubric.</p>';
+    h += '<div class="totals"><div><b>' + Math.round(t.hours) + ' h</b><span>staff time back each month</span></div><div><b>' + usd(t.value) + '</b><span>a year, at ' + usd(S.settings.loaded_rate) + "/hour</span></div><div><b>" + usd(t.build) + '</b><span>to build, at ' + usd(S.settings.day_rate) + "/day</span></div><div><b>" + (t.payback ? t.payback.toFixed(1) + " months" : "—") + "</b><span>payback on the plan</span></div></div>";
+    h += '<div class="rm">' + R.sprints.map(function (sp, k) {
+      return '<div class="col"><h3><span>Days ' + (k * 30 + 1) + "–" + (k + 1) * 30 + '</span><span class="num" style="color:var(--mute)">' + R.used[k] + "/" + S.settings.sprint_days + ' days</span></h3><div class="cap"><i style="width:' + (100 * R.used[k] / S.settings.sprint_days) + '%"></i></div>' + (sp.map(card).join("") || '<p class="sub" style="font-size:12.5px">Nothing fits here.</p>') + "</div>";
+    }).join("");
+    var waiting = S.A.steps.filter(function (s) { return live(s) && s.score.pick !== "leave" && s.problems.some(function (p) { return p.level === "block"; }); });
+    var leave = S.A.steps.filter(function (s) { return live(s) && s.score.pick === "leave"; });
+    h += '<div class="col"><h3><span>Later and not at all</span></h3><div class="cap"></div>' + R.later.map(card).join("") +
+      (waiting.length ? '<div class="lbl" style="margin-top:8px">Waiting on a source</div>' + waiting.map(function (s) { return '<div class="rc" data-step="' + s.id + '" style="--c:var(--high)"><div class="nm">' + esc(s.name) + '</div><div class="dep">Fix its evidence to plan it</div></div>'; }).join("") : "") +
+      '<div class="lbl" style="margin-top:8px">Leave as they are</div>' + leave.map(function (s) { return '<div class="rc" data-step="' + s.id + '" style="--c:var(--lv)"><div class="nm">' + esc(s.name) + '</div><div class="dep">' + esc(s.score.why) + "</div></div>"; }).join("") + "</div></div>";
+    $("#view").innerHTML = h;
+  }
+
+  /* ------------------------------------------------------------ report */
+  function renderReport() {
+    var b = W.blockers(S.A.steps), t = totals(), R = S.A.roadmap;
+    var h = '<div class="gate ' + (b.length ? "no" : "ok") + '"><div style="flex:1">' + (S.published ? "<b>Published.</b> Rita can read this version. Any edit withdraws it." : b.length ? "<b>Not ready to publish.</b> Every number must come from the sources, be confirmed by Halden, or be stated as your assumption." +
+      "<ul>" + b.slice(0, 6).map(function (x) { return '<li><a data-step="' + x.step + '">' + x.step + "</a>: " + esc(x.text) + "</li>"; }).join("") + (b.length > 6 ? "<li>and " + (b.length - 6) + " more</li>" : "") + "</ul>" : "<b>Ready.</b> Nothing blocked; every number is sourced, confirmed or stated as an assumption.") + "</div>" +
+      (client() ? "" : '<button class="btn primary" data-act="publish"' + (b.length || S.published ? " disabled" : "") + ">Publish to Rita</button>") + '<button class="btn" onclick="window.print()">Print</button></div>';
+    var plan = [].concat.apply([], R.sprints).map(step);
+    var top = plan.slice().sort(function (a, c) { return c.score.value - a.score.value; }).slice(0, 5);
+    var assumptions = [];
+    S.A.steps.forEach(function (s) { if (!live(s)) return; ["volume", "minutes"].forEach(function (k) { assumptions.push({ s: s, k: k }); }); });
+    h += '<article class="doc"><div style="font:600 12px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--wf)">AI opportunity audit</div><h1>' + esc(D.client.name) + ': where to automate first</h1><div class="meta">Prepared by ' + esc(D.people.alex.name) + " for " + esc(D.people.rita.name) + " · " + (S.published ? "published" : "draft") + "</div>";
+    h += "<p>" + esc(D.summary) + "</p><p>The 90-day plan below gives back about <b>" + Math.round(t.hours) + " staff hours a month</b>, worth <b>" + usd(t.value) + "</b> a year at " + usd(S.settings.loaded_rate) + " an hour, for <b>" + usd(t.build) + "</b> of build work, so it pays back in about <b>" + (t.payback ? t.payback.toFixed(1) : "—") + " months</b>.</p>";
+    h += "<h2>Top opportunities</h2><table><thead><tr><th>Step</th><th>Recommendation</th><th>Hours/mo</th><th>Value/yr</th><th>Payback</th></tr></thead><tbody>" + top.map(function (s) {
+      return "<tr><td><b>" + esc(s.name) + '</b> <span class="ref" data-step="' + s.id + '">' + s.id + "</span></td><td>" + esc(D.picks[s.score.pick].label) + (s.override ? "<br><i>" + esc(s.override[1]) + "</i>" : "") + '</td><td class="r">' + s.score.saved + '</td><td class="r">' + usd(s.score.value) + '</td><td class="r">' + (s.score.payback ? s.score.payback + " mo" : "—") + "</td></tr>";
+    }).join("") + "</tbody></table>";
+    h += "<h2>The 90-day roadmap</h2><table><tbody>" + R.sprints.map(function (sp, k) { return "<tr><td style=\"width:120px\"><b>Days " + (k * 30 + 1) + "–" + (k + 1) * 30 + "</b></td><td>" + sp.map(function (id) { return esc(step(id).name); }).join("; ") + "</td></tr>"; }).join("") + (R.later.length ? "<tr><td><b>Later</b></td><td>" + R.later.map(function (id) { return esc(step(id).name); }).join("; ") + "</td></tr>" : "") + "</tbody></table>";
+    var leave = S.A.steps.filter(function (s) { return live(s) && s.score.pick === "leave"; }), keep = S.A.steps.filter(function (s) { return live(s) && s.score.pick === "assist"; });
+    h += "<h2>What should stay with people</h2><p>" + keep.map(function (s) { return "<b>" + esc(s.name) + "</b>: AI can prepare the work, " + esc(s.score.why.charAt(0).toLowerCase() + s.score.why.slice(1)); }).join(" ") + "</p>";
+    h += "<h2>What not to automate</h2><p>" + leave.map(function (s) { return "<b>" + esc(s.name) + "</b>: " + esc(s.score.why); }).join(" ") + "</p>";
+    h += '<h2>Where every number comes from</h2><table><thead><tr><th>Step</th><th>Number</th><th>Source</th></tr></thead><tbody>' + assumptions.map(function (x) {
+      var s = x.s, c = s.confirmed[x.k], ref = s[x.k + "_source"];
+      var src = c === true ? '<span class="ref">' + cite(ref) + "</span> “" + esc(srcLine(ref)) + "”" : c ? (D.people[c].role === "client" ? "Confirmed by " + esc(name(c)) : "<b>Assumption</b> by " + esc(name(c))) : '<span style="color:var(--high)">Not settled</span>';
+      return "<tr><td>" + s.id + "</td><td class=r>" + s[x.k] + " " + (x.k === "volume" ? "/month" : "min") + "</td><td>" + src + "</td></tr>";
+    }).join("") + "</tbody></table></article>";
+    $("#view").innerHTML = h;
+  }
+
+  /* ------------------------------------------------------------ sources */
+  function renderSources() {
+    var cites = {};
+    S.A.steps.forEach(function (s) { [s.source, s.volume_source, s.minutes_source].forEach(function (r) { if (r) { var k = r.source + ":" + r.line; (cites[k] = cites[k] || []).indexOf(s.id) < 0 && cites[k].push(s.id); } }); });
+    var src = D.sources[S.src];
+    var h = '<h1>Sources</h1><p class="sub">Everything the audit stands on: SOPs, interview notes and the tool list. Highlighted lines are cited by a step; click a tag to open it.</p><div class="src"><div class="srclist">' +
+      Object.keys(D.sources).map(function (k) { var n = Object.keys(cites).filter(function (c) { return c.indexOf(k + ":") === 0; }).length; return '<button data-src="' + k + '" class="' + (k === S.src ? "on" : "") + '"><b>' + k + "</b> " + esc(D.sources[k].title.replace(/^(SOP|Interview): /, "")) + "<small>" + D.sources[k].kind + " · " + n + " line" + (n !== 1 ? "s" : "") + " cited</small></button>"; }).join("") +
+      '<div class="card" style="margin-top:12px"><div class="lbl">Tools</div>' + Object.keys(D.tools).map(function (t) { return '<div style="font-size:12.5px;padding:3px 0"><b>' + esc(t) + "</b> " + (D.tools[t].api ? "" : '<span class="chip noapi">no API</span>') + '<div style="color:var(--mute)">' + esc(D.tools[t].what) + "</div></div>"; }).join("") + '</div></div><div class="card"><h2>' + esc(src.title) + "</h2>" +
+      src.lines.map(function (l, i) { var c = cites[S.src + ":" + i] || []; return '<div class="sl' + (c.length ? " cited" : "") + '"><span class="n">' + (i + 1) + "</span><div>" + esc(l) + (c.length ? '<div class="tags">' + c.map(function (id) { return '<span data-step="' + id + '">' + id + "</span>"; }).join("") + "</div>" : "") + "</div></div>"; }).join("") + "</div></div>";
+    $("#view").innerHTML = h;
+  }
+
+  /* ------------------------------------------------------------ rubric + evals */
+  function renderSettings() {
+    var f = function (k, label, help, step) { return '<div class="set"><div>' + label + "<small>" + help + '</small></div><input type="number" data-set="' + k + '" value="' + S.settings[k] + '" step="' + (step || 1) + '"' + (client() ? " disabled" : "") + "></div>"; };
+    var h = '<h1>Rubric</h1><p class="sub">The numbers every score is built from. Change one and the map, the matrix, the roadmap and the report recompute at once, with the same code the tests check.' + (client() ? " Only the consultant can change them." : "") + '</p><div class="grid2"><div class="card"><h2>Money and capacity</h2>' +
+      f("loaded_rate", "Loaded hourly rate ($)", "Salary plus overheads for the people doing the work") + f("day_rate", "Build day rate ($)", "What a day of building costs") + f("sprint_days", "Build days per sprint", "Capacity in each 30-day sprint") + f("min_hours", "Minimum hours a month", "Below this, a step is left as it is") + "</div>";
+    h += '<div class="card"><h2>How a recommendation is picked</h2><ol style="font-size:13.5px;padding-left:18px;margin:8px 0 0">' +
+      "<li>Under the minimum hours: leave it.</li><li>A system with no API and a simple rule-based step under 20 hours a month: leave it; screen-scraping is brittle.</li><li>A judgement call, or money with sensitive data: AI drafts, a person decides.</li><li>Unstructured input or reading documents: a Claude agent, with a person reviewing before anything is written.</li><li>Otherwise: a Make or Zapier workflow.</li></ol>" +
+      '<h2 style="margin-top:16px">Fit score weights</h2><table class="t"><tbody>' + Object.keys(S.settings.weights).map(function (k) { return "<tr><td>" + k + '</td><td class="num">' + S.settings.weights[k] + "</td></tr>"; }).join("") + "</tbody></table></div></div>";
+    if (S.log.length) h += '<div class="card" style="margin-top:16px"><h2>Changes</h2><table class="t"><tbody>' + S.log.slice().reverse().map(function (l) { return "<tr><td><b>" + esc(name(l.who)) + "</b></td><td>" + esc(l.what) + "</td></tr>"; }).join("") + "</tbody></table></div>";
+    $("#view").innerHTML = h;
+  }
+  function renderEvals() {
+    var E = D.evals, G = { blocked_steps_not_planned: "Blocked or duplicate steps never reach the roadmap", low_volume_left_alone: "Steps under the minimum hours are left alone", no_api_left_alone: "Steps on systems with no API are left alone", dependencies_respected: "A step is never planned before what it depends on", sprint_capacity_respected: "No sprint has more build days than its capacity", no_publish_with_open_estimates: "The report can't go out with unsettled numbers", only_client_confirms: "Only the client can confirm a number", override_needs_a_reason: "Changing a recommendation needs a reason", publish_when_settled: "Once everything is settled, it publishes", edit_withdraws_published_report: "Any edit withdraws a published report" };
+    var h = '<h1>Evals</h1><p class="sub">Mistakes planted on purpose in the recorded model output. The run passes only if every one is caught, correct steps aren’t blocked, and the guardrails hold. <span class="chip" style="background:' + (E.ok ? "var(--ok-soft);color:var(--low)" : "var(--bad-soft);color:var(--high)") + '">' + (E.ok ? "passing" : "failing") + '</span></p><div class="grid2"><div class="card"><h2>Planted mistakes</h2><table class="t"><thead><tr><th>Step</th><th>Mistake</th><th></th></tr></thead><tbody>' +
+      E.planted.map(function (p) { return '<tr><td><a data-step="' + p.step + '" style="cursor:pointer;text-decoration:underline">' + p.step + "</a></td><td>" + esc(p.mistake) + '</td><td class="' + (p.caught ? "yes" : "no") + '">' + (p.caught ? "caught" : "missed") + "</td></tr>"; }).join("") + '</tbody></table><p class="sub" style="font-size:12.5px">False alarms on correct steps: ' + (E.false_alarms.length ? esc(E.false_alarms.join(", ")) : "none") + '</p></div><div class="card"><h2>Guardrails</h2><table class="t"><tbody>' +
+      Object.keys(E.guards).map(function (k) { return "<tr><td>" + esc(G[k] || k) + '</td><td class="' + (E.guards[k] ? "yes" : "no") + '">' + (E.guards[k] ? "holds" : "fails") + "</td></tr>"; }).join("") + "</tbody></table></div></div>";
+    $("#view").innerHTML = h;
+  }
+
+  /* ------------------------------------------------------------ routing and events */
+  function render() {
+    var parts = ((location.hash.slice(1) || "map").split("?")[0]).split("/");
+    var v = parts[0] === "step" ? "map" : parts[0];
+    S.view = ["map", "matrix", "roadmap", "report", "sources", "settings", "evals"].indexOf(v) >= 0 ? v : "map";
+    if (parts[0] === "step" && parts[1] && render.hash !== location.hash) S.step = parts[1];
+    render.hash = location.hash;
+    chrome();
+    ({ map: renderMap, matrix: renderMatrix, roadmap: renderRoadmap, report: renderReport, sources: renderSources, settings: renderSettings, evals: renderEvals })[S.view]();
+    drawer();
+  }
+  window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });
+  window.addEventListener("resize", function () { if (S.view === "map") wires(); });
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-user],[data-act],[data-step],[data-src]");
+    if (!t) return;
+    if (t.dataset.user) { S.user = t.dataset.user; toast("Now viewing as " + name(S.user) + ", " + D.people[S.user].title + "."); return render(); }
+    if (t.dataset.src && !t.dataset.act) { S.src = t.dataset.src; return render(); }
+    var act = t.dataset.act;
+    if (t.dataset.step && !act) { S.step = t.dataset.step; if (S.view !== "map") drawer(); else render(); return; }
+    if (act === "close") { S.step = null; if (location.hash.indexOf("#step/") === 0) history.replaceState(null, "", "#map"); return render(); }
+    if (act === "publish") {
+      if (W.blockers(S.A.steps).length) return toast("Settle the open items first.");
+      S.published = { by: S.user }; S.log.push({ who: S.user, what: "published the report" }); toast("Published. Rita can read it now."); return render();
+    }
+    var s = S.step && step(S.step); if (!s) return;
+    if (act === "use-source") return edit(s.id, "evidence", { source: t.dataset.src, line: +t.dataset.line }, "Linked " + s.id + " to " + t.dataset.src + " line " + (+t.dataset.line + 1) + ".");
+    if (act === "set-num") {
+      var k = t.dataset.k, v = t.dataset.v ? +t.dataset.v : +$("#in-" + k).value;
+      if (!(v > 0 && v <= 100000)) return toast("Enter a positive number.");
+      return edit(s.id, k, { value: v, by: S.user }, "Set " + k + " of " + s.id + " to " + v + (client() ? ", confirmed by Halden." : ", as your assumption."));
+    }
+    if (act === "confirm") {
+      if (!client()) return toast("Only the client can confirm their own numbers.");
+      (S.edits[s.id] = S.edits[s.id] || {}).volume = { value: s.volume, by: S.user };
+      return edit(s.id, "minutes", { value: s.minutes, by: S.user }, "Rita confirmed the numbers for " + s.id + ".");
+    }
+    if (act === "override") {
+      var why = $("#ovr-why").value.trim();
+      if (why.split(/\s+/).length < 4) return toast("Say why in a sentence; it goes into the report.");
+      return edit(s.id, "override", { pick: $("#ovr-pick").value, why: why }, s.id + " now: " + D.picks[$("#ovr-pick").value].label + ".");
+    }
+    if (act === "clear-override") { delete S.edits[s.id].override; recompute(); return render(); }
+    if (act === "exclude") return edit(s.id, "exclude", !(S.edits[s.id] || {}).exclude, ((S.edits[s.id] || {}).exclude ? "Brought back " : "Left out ") + s.id + ".");
+  });
+  document.addEventListener("change", function (e) {
+    var k = e.target.dataset.set; if (!k) return;
+    var v = +e.target.value; if (!(v > 0)) return toast("Enter a positive number.");
+    if (client()) return toast("Only the consultant changes the rubric.");
+    S.settings[k] = v; S.log.push({ who: S.user, what: "set " + k.replace(/_/g, " ") + " to " + v }); recompute();
+    toast("Rubric updated: everything recomputed." + (S.published ? " The published report was withdrawn." : "")); S.published = null; render();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (e.key === "Escape" && S.step) { S.step = null; render(); }
+    var ids = S.A.steps.map(function (s) { return s.id; }), i = ids.indexOf(S.step);
+    if ((e.key === "j" || e.key === "k") && S.view === "map") { S.step = ids[Math.max(0, Math.min(ids.length - 1, i + (e.key === "j" ? 1 : -1)))] || ids[0]; render(); }
+  });
+  // Links can open a state: ?as=rita, ?prep=settled (the consultant has fixed the sources and Rita has confirmed her numbers)
+  var qs = {}; (location.hash.split("?")[1] || "").split("&").forEach(function (kv) { var p = kv.split("="); if (p[0]) qs[p[0]] = p[1] || "1"; });
+  recompute();
+  if (qs.prep === "settled" || qs.prep === "published") {
+    S.edits = { "S-03": { evidence: { source: "SOP-1", line: 4 } }, "S-07": { volume: { value: 60, by: "alex" } } };
+    ["S-02", "S-04", "S-05", "S-11", "S-12"].forEach(function (id) { var c = D.checked.filter(function (x) { return x.id === id; })[0]; S.edits[id] = { volume: { value: c.volume, by: "rita" }, minutes: { value: c.minutes, by: "rita" } }; });
+    recompute();
+    if (qs.prep === "published") S.published = { by: "alex" };
+  }
+  if (qs.as && D.people[qs.as]) S.user = qs.as;
+  render();
+})();
+</script>
+</body>
+</html>
