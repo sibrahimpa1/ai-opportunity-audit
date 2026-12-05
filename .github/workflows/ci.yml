@@ -22,13 +22,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - run: pip install -r requirements.txt
-      - name: Tests (source checks, scoring, picks, roadmap, roles, browser scoring = Python)
+      - run: pip install -r requirements.txt -r requirements-service.txt
+      - name: Tests (source checks, scoring, picks, roadmap, roles, browser scoring = Python, the delivery service and its API)
         run: python -m pytest -q
       - name: Evals on planted mistakes
         run: python -m waypoint eval > /dev/null
       - name: Offline demo
         run: python -m waypoint demo
+      - name: Delivery service demo
+        run: python -m waypoint service
       - name: Live demo page is up to date
         run: |
           cp site/index.html /tmp/site.html

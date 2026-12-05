@@ -197,6 +197,9 @@ def roadmap(steps, settings=SETTINGS):
     return {"sprints": sprints, "used": used, "later": later}
 
 
+MEASURED = {"name": "Measured in the client's systems", "role": "system"}  # numbers the delivery service measured
+
+
 def steps_by(steps, sid):
     return next(s for s in steps if s["id"] == sid)
 
@@ -217,8 +220,9 @@ def build(recorded=RECORDED, settings=SETTINGS, edits=None):
                 s["confirmed"][k] = e[k]["by"]
                 unit = "a month" if k == "volume" else "minutes"
                 s["problems"] = [p for p in s["problems"] if not (p["text"].startswith(f"The {k} quote") or p["text"].startswith(f"{st[k]} {unit}"))]
-                if PEOPLE[e[k]["by"]]["role"] != "client":
-                    s["problems"].append({"level": "assumption", "text": f"{s[k]} {unit}: {PEOPLE[e[k]['by']]['name']}'s estimate, shown as an assumption in the report."})
+                who = PEOPLE.get(e[k]["by"], MEASURED)
+                if who["role"] not in ("client", "system"):
+                    s["problems"].append({"level": "assumption", "text": f"{s[k]} {unit}: {who['name']}'s estimate, shown as an assumption in the report."})
         if e.get("override"):
             s["override"] = (e["override"]["pick"], e["override"]["why"])
         if s.get("duplicate_of") or e.get("exclude"):

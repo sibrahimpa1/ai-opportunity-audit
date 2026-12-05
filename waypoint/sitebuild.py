@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from . import audit, evals
+from . import audit, evals, service
 from .data import CLIENT, PEOPLE, PICKS, SETTINGS, SOURCES, TOOLS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,7 +20,7 @@ def checked():
 def payload():
     return {"client": CLIENT, "people": PEOPLE, "picks": PICKS, "settings": SETTINGS, "tools": TOOLS, "sources": SOURCES,
             "workflows": audit.RECORDED["workflows"], "summary": audit.RECORDED["summary"], "checked": checked(),
-            "baseline": audit.build(), "evals": evals.run()}
+            "baseline": audit.build(), "evals": evals.run(), "service": service.svc_payload()}
 
 
 def build(out=ROOT / "site" / "index.html"):

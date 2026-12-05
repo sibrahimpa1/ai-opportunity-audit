@@ -1,4 +1,4 @@
-"""python -m waypoint demo | eval | site"""
+"""python -m waypoint demo | service | eval | site"""
 import json
 import sys
 
@@ -36,6 +36,19 @@ def main(argv):
     cmd = argv[0] if argv else "demo"
     if cmd == "demo":
         return demo()
+    if cmd == "service":
+        from .service import demo_run
+        svc = demo_run()
+        print("\nLive automations, measured against the published business case:")
+        for b in svc.benefits():
+            print(f"  {b['step']} {b['name'][:44]:<44} {b['measured_month']:>5} h/mo measured, {b['forecast_month']:>5} forecast")
+        print("Flags:")
+        for f in sorted(svc.s.list("flags"), key=lambda f: f["week"]):
+            print(f"  {f['step']} week of {f['week']}: {f['text']}")
+        for r in svc.reports:
+            print(f"Report v{r['version']} ({r['at']}, {r['why']}): " + " | ".join(", ".join(sp) for sp in r["roadmap"]["sprints"]))
+        print("Audit chain:", "intact" if svc.audit.verify()["ok"] else "BROKEN", "· jobs:", svc.jobs.counts())
+        return 0
     if cmd == "eval":
         r = evals.run()
         print(json.dumps(r, indent=1))

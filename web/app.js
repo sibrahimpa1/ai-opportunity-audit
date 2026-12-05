@@ -233,15 +233,74 @@
     $("#view").innerHTML = h;
   }
 
+
+  /* ------------------------------------------------------------ delivery: the audit's numbers against the client's systems */
+  var V = D.service;
+  function pct(x) { return (x > 0 ? "+" : "") + Math.round(x * 100) + "%"; }
+  function weekLabel(w) { var d = new Date(w + "T00:00:00Z"); return d.getUTCDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]; }
+  function bars(ws) {   // weekly hours saved (bars) against the business case (dashed line)
+    var Wd = 260, H = 70, mx = Math.max.apply(null, ws.map(function (w) { return Math.max(w.saved, w.forecast); })) * 1.2, bw = (Wd - 10) / ws.length;
+    var y = function (v) { return H - 14 - (H - 22) * v / mx; }, g = "";
+    ws.forEach(function (w, i) { var ok = w.saved >= w.forecast * 0.85; g += '<rect x="' + (6 + i * bw) + '" y="' + y(w.saved) + '" width="' + (bw - 8) + '" height="' + (H - 14 - y(w.saved)) + '" rx="3" fill="' + (ok ? "var(--wf)" : "var(--as)") + '"><title>' + weekLabel(w.week) + ": " + w.saved + " h saved, " + w.items + " items, " + w.exceptions + " to a person</title></rect>" + '<text x="' + (6 + i * bw + (bw - 8) / 2) + '" y="' + (H - 2) + '" text-anchor="middle">' + weekLabel(w.week) + "</text>"; });
+    g += '<line x1="2" x2="' + (Wd - 2) + '" y1="' + y(ws[0].forecast) + '" y2="' + y(ws[0].forecast) + '" stroke="var(--ink)" stroke-dasharray="4 3" stroke-width="1.2"/>';
+    return '<svg class="spark" viewBox="0 0 ' + Wd + " " + H + '" width="' + Wd + '" height="' + H + '">' + g + "</svg>";
+  }
+  function renderDelivery() {
+    var B = V.benefits, rp = V.replans[0], last = V.reports[V.reports.length - 1];
+    var meas = 0, fc = 0; B.forEach(function (b) { meas += b.measured_month || 0; fc += b.forecast_month; });
+    var h = '<h1>Delivery and results</h1><p class="sub">The roadmap after the report went out. Noor ships each automation; every Monday at ' + String(V.settings.measure_hour).padStart(2, "0") + ':00 the service pulls its runs and counts the volumes of planned steps in Xero and Deputy, then sets them against the numbers the business case was built on. Demo run from Mon 7 Dec to ' + esc(V.now) + ".</p>";
+    h += '<div class="totals"><div><b>' + B.length + ' live</b><span>automations from the first sprint</span></div><div><b>' + Math.round(meas) + " h</b><span>saved a month, measured (forecast " + Math.round(fc) + ' h)</span></div><div><b>' + V.flags.length + '</b><span>numbers the systems disproved</span></div><div><b>v' + last.version + "</b><span>of the report, " + esc(last.at) + "</span></div></div>";
+    h += '<div class="card" style="margin-top:16px"><h2>Live automations: measured, not forecast</h2><p class="sub" style="font-size:12.5px">Bars are hours saved each week from the run logs (items handled minus items a person still had to handle). The dashed line is what the business case promised.</p><div class="live">' + B.map(function (b) {
+      var w = b.weeks[b.weeks.length - 1], r = b.measured_month / b.forecast_month;
+      return '<div class="lv" data-step="' + b.step + '" style="--c:' + COL[b.pick][0] + '"><div class="lvh"><span class="ref">' + b.step + '</span><b>' + esc(b.name) + '</b><span class="chip ' + (b.status === "live" ? "on" : "") + '">' + esc(b.status) + "</span></div>" +
+        '<div class="lvm"><span><b class="num">' + b.measured_month + " h</b> a month measured</span><span><b class=\"num\">" + b.forecast_month + ' h</b> forecast</span><span class="' + (r < 0.85 ? "bad" : "good") + '"><b class="num">' + Math.round(r * 100) + "%</b> of plan</span></div>" + bars(b.weeks) +
+        '<div class="lvf">' + esc(SHORT[b.pick]) + " · <span class=\"num\">" + esc(b.external_id) + "</span> · shipped " + esc(b.shipped_at) + (w.exception_rate > 0.2 ? '<div class="warn">People still handle ' + Math.round(w.exception_rate * 100) + "% of items: " + esc(w.note) + "</div>" : "") +
+        (r > 1.5 ? '<div class="warn up">Worth more than planned: it handles about ' + Math.round(w.items * 52 / 12) + " items a month; the report assumed " + V.deviations.filter(function (d) { return d.step === b.step; })[0].report + ".</div>" : "") + "</div></div>";
+    }).join("") + "</div></div>";
+    h += '<div class="grid2" style="margin-top:16px"><div class="card"><h2>The report’s volumes against the client’s systems</h2><p class="sub" style="font-size:12.5px">A number is flagged when it is off by more than ' + Math.round(V.settings.tolerance * 100) + "% for " + V.settings.weeks_to_confirm + ' weeks in a row. The flag names who gave it.</p><table class="t dev"><thead><tr><th>Step</th><th class="r">Report</th><th>Given by</th><th class="r">Measured</th><th class="r">Off</th></tr></thead><tbody>' + V.deviations.map(function (d) {
+      var w = d.weeks.slice(-2), avg = Math.round(w.reduce(function (a, x) { return a + x.monthly; }, 0) / w.length), off = (avg - d.report) / d.report, big = Math.abs(off) > V.settings.tolerance;
+      return '<tr class="' + (big ? "big" : "") + '"><td><a data-step="' + d.step + '">' + d.step + '</a></td><td class="r num">' + d.report + "/mo</td><td>" + esc(d.source) + '</td><td class="r num">' + avg + '/mo<small>' + esc(d.where) + '</small></td><td class="r num">' + pct(off) + "</td></tr>";
+    }).join("") + '</tbody></table></div><div class="card"><h2>What the service flagged</h2>' + V.flags.map(function (f) {
+      return '<div class="flag ' + f.kind + '"><div class="fh"><span class="ref">' + f.step + "</span><b>" + (f.kind === "volume" ? "Volume disproved" : "Too many exceptions") + '</b><span class="when">week of ' + weekLabel(f.week) + "</span></div><div>" + esc(f.text.charAt(0).toUpperCase() + f.text.slice(1)) + ".</div></div>";
+    }).join("") + "</div></div>";
+    if (rp) {
+      var cols = function (R, moved) { return '<div class="rpc">' + R.sprints.map(function (sp, k) { return '<div><div class="lbl">Days ' + (k * 30 + 1) + "–" + (k + 1) * 30 + "</div>" + sp.map(function (id) { var s = step(id); return '<div class="rpi' + (moved.indexOf(id) >= 0 ? " mv" : "") + '" style="--c:' + COL[s.score.pick][0] + '"><span class="ref">' + id + "</span> " + esc(s.name) + "</div>"; }).join("") + "</div>"; }).join("") + "</div>"; };
+      var moved = rp.moves.map(function (m) { return m.step; });
+      var ev = V.audit.filter(function (e) { return e.target === rp.id || e.action === "report.issued" || (e.action === "refused" && /replan/.test(e.target)); }).slice().reverse();
+      h += '<div class="card" style="margin-top:16px"><div style="display:flex;align-items:center;gap:10px"><h2>Re-plan ' + rp.id + ": measured volumes re-order the remaining sprints</h2><span class=\"chip on\" style=\"margin-left:auto\">" + esc(rp._status) + '</span></div><p class="sub" style="font-size:12.5px">' + rp.because.map(function (b) { return b.step + " runs at about " + b.volume + " a month, so it is now worth " + usd(b.value) + " a year"; }).join("; ") + ". The consultant sends the re-plan, only the client approves it, and the new version of the report is emailed once.</p>" +
+        '<div class="rpw"><div><div class="lbl" style="margin-bottom:6px">Version 1, as published</div>' + cols(rp.from, moved) + '</div><div class="arrow">→</div><div><div class="lbl" style="margin-bottom:6px">Version 2, approved</div>' + cols(rp.to, moved) + "</div></div>" +
+        '<ol class="tl">' + ev.map(function (e) { if (e.action === "refused") return '<li class="no"><span class="num">' + esc(e.at) + "</span> <b>" + esc(V.users[e.actor].name) + "</b> was refused: " + esc(e.detail.why) + "</li>"; return "<li><span class=\"num\">" + esc(e.at) + "</span> <b>" + esc(e.actor === "measure" || e.actor === "system" ? "Service" : V.users[e.actor].name) + "</b> " + esc({ "replan.proposed": "proposed the re-plan", "replan.sent": "sent it to Rita", "replan.approved": "approved it", "report.issued": "emailed version 2 of the report (the first send timed out and was retried)" }[e.action] || e.action) + "</li>"; }).join("") + "</ol></div>";
+    }
+    $("#view").innerHTML = h;
+  }
+
+  /* ------------------------------------------------------------ admin */
+  function renderAdmin() {
+    var M = V.matrix, A = { "step.ship": "Mark a step live", "replan.send": "Send a re-plan", "replan.approve": "Approve a re-plan", "measure.run": "Run measurements now", "errors.manage": "Retry or drop failed jobs", "settings.edit": "Change settings", read: "Read" };
+    var h = '<h1>Admin</h1><p class="sub">The jobs behind the delivery view, the integrations they call, who may do what, and the audit log. Jobs are idempotent (a key per step and week), retried with backoff, and parked in an error queue after four failures.</p>';
+    h += '<div class="totals"><div><b>' + (V.counts.done || 0) + '</b><span>jobs done</span></div><div><b>' + (V.counts.dead || 0) + '</b><span>in the error queue</span></div><div><b>' + V.incidents.filter(function (e) { return e.action === "job.dead"; }).length + '</b><span>incident, retried by an admin</span></div><div><b class="' + (V.verify.ok ? "good" : "bad") + '">' + (V.verify.ok ? "intact" : "broken") + "</b><span>audit hash chain</span></div></div>";
+    h += '<div class="grid2" style="margin-top:16px"><div class="card"><h2>Jobs by kind</h2><table class="t"><tbody>' + Object.keys(V.kinds).map(function (k) { return '<tr><td class="num">' + k + '</td><td class="r num">' + V.kinds[k] + "</td><td>" + esc({ "metrics.pull": "Monday: runs of each live automation", "volume.check": "Monday: volume of each planned step in Xero or Deputy", "ship.verify": "check a shipped scenario exists and is on", "report.issue": "email a new version of the report, once", notify: "email the client" }[k] || "") + "</td></tr>"; }).join("") + '</tbody></table><h2 style="margin-top:16px">Incidents</h2>' +
+      V.incidents.map(function (e) { return '<div class="inc ' + e.action.split(".")[1] + '"><span class="num">' + esc(e.at) + "</span> " + (e.action === "job.dead" ? "<b>" + esc(e.detail.kind) + "</b> " + esc(e.target) + " failed four times: <code>" + esc(e.detail.error) + "</code>" : "<b>" + esc(V.users[e.actor].name) + "</b> renewed the token and retried " + esc(e.target) + "; it ran") + "</div>"; }).join("") +
+      '<table class="t" style="margin-top:10px"><thead><tr><th>Job</th><th>Key</th><th class="r">Tries</th><th>Status</th></tr></thead><tbody>' + V.jobs.map(function (j) { return '<tr><td class="num">' + j.kind + '</td><td class="num key">' + esc(j.key) + '</td><td class="r num">' + j.attempts + '</td><td><span class="chip on">' + j.status + "</span></td></tr>"; }).join("") + "</tbody></table></div>";
+    h += '<div class="card"><h2>Integrations</h2><table class="t"><tbody>' + V.integrations.map(function (i) { return "<tr><td><b>" + esc(i.name) + '</b></td><td><span class="chip">' + i.mode + '</span></td><td class="num key">' + i.env.join(", ") + '</td><td class="r num">' + i.calls + " calls</td></tr>"; }).join("") + '</tbody></table><h2 style="margin-top:16px">Who may do what</h2><table class="t rmx"><thead><tr><th></th>' + M.roles.map(function (r) { return "<th>" + r + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      Object.keys(M.actions).map(function (a) { return "<tr><td>" + esc(A[a] || a) + "</td>" + M.actions[a].map(function (v) { return '<td class="' + (v ? "yes" : "dim") + '">' + (v ? "✓" : "·") + "</td>"; }).join("") + "</tr>"; }).join("") + '</tbody></table><h2 style="margin-top:16px">Settings</h2><table class="t"><tbody>' + Object.keys(V.settings).map(function (k) { return "<tr><td>" + k.replace(/_/g, " ") + '</td><td class="r num">' + esc(V.settings[k]) + "</td></tr>"; }).join("") + "</tbody></table></div></div>";
+    h += '<div class="card" style="margin-top:16px"><h2>Audit log</h2><p class="sub" style="font-size:12.5px">Every action and every refusal, each entry hashed with the one before it, so an edit anywhere breaks the chain.</p><table class="t audit"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Detail</th><th>Hash</th></tr></thead><tbody>' + V.audit.map(function (e) {
+      var d = e.detail || {}, txt = d.why || d.external_id || (d.from !== undefined ? d.from + " → " + d.to : "") || d.error || (d.moves ? d.moves.map(function (m) { return m.step + " " + m.from + "→" + m.to; }).join(", ") : "") || d.replan || d.kind || "";
+      return '<tr class="' + (e.action === "refused" ? "no" : "") + '"><td class="num">' + esc(e.at) + "</td><td>" + esc(V.users[e.actor] ? V.users[e.actor].name : "Service") + '</td><td class="num">' + esc(e.action) + '</td><td class="num">' + esc(e.target) + "</td><td>" + esc(txt) + '</td><td class="num key">' + e.hash.slice(0, 10) + "</td></tr>";
+    }).join("") + "</tbody></table></div>";
+    $("#view").innerHTML = h;
+  }
+
   /* ------------------------------------------------------------ routing and events */
   function render() {
     var parts = ((location.hash.slice(1) || "map").split("?")[0]).split("/");
     var v = parts[0] === "step" ? "map" : parts[0];
-    S.view = ["map", "matrix", "roadmap", "report", "sources", "settings", "evals"].indexOf(v) >= 0 ? v : "map";
+    S.view = ["map", "matrix", "roadmap", "report", "sources", "settings", "evals", "delivery", "admin"].indexOf(v) >= 0 ? v : "map";
     if (parts[0] === "step" && parts[1] && render.hash !== location.hash) S.step = parts[1];
     render.hash = location.hash;
     chrome();
-    ({ map: renderMap, matrix: renderMatrix, roadmap: renderRoadmap, report: renderReport, sources: renderSources, settings: renderSettings, evals: renderEvals })[S.view]();
+    $("#status").style.display = S.view === "delivery" || S.view === "admin" ? "none" : "";
+    ({ map: renderMap, matrix: renderMatrix, roadmap: renderRoadmap, report: renderReport, sources: renderSources, settings: renderSettings, evals: renderEvals, delivery: renderDelivery, admin: renderAdmin })[S.view]();
     drawer();
   }
   window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });

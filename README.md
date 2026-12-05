@@ -10,7 +10,8 @@ The demo is a made-up commercial cleaning company, Halden Facilities, and its co
 - as Rita, confirm the estimates nobody said out loud;
 - change a recommendation (with a reason, which goes into the report) or leave a step out;
 - change the hourly rate, build day rate, sprint capacity or minimum hours under Rubric and watch the map, opportunities, roadmap and report recompute;
-- publish the report once nothing is open; any later edit withdraws it.
+- publish the report once nothing is open; any later edit withdraws it;
+- open **Delivery** to see the roadmap being shipped and measured, and **Admin** for the jobs, integrations, roles and audit log behind it.
 
 ![The process map: every step colour-coded by recommendation, with hours, value, risk and what the checks found](docs/screenshots/map.png)
 
@@ -46,6 +47,29 @@ Python 3.9+ with the standard library. The tests also use Node.js, to check that
 | Evals | `waypoint/evals.py` | Mistakes planted in the recorded output, each of which must be caught, no false alarms on correct steps, and the guardrails |
 | Browser scoring | `web/scoring.js` | Applying edits, scoring and the roadmap in the page; `tests/test_parity.py` requires the same results as `audit.py` |
 
+## The service: delivery and benefits tracking
+
+The audit's numbers are a forecast. After the report goes out, a FastAPI service with a SQLite store checks them against what the client's systems show, as background jobs with retries and idempotency keys, four roles and a hash-chained audit log.
+
+- **Shipped means switched on.** The builder marks a step live with the id of its Make scenario or agent. A job asks the platform whether it exists and is on; a scenario that is switched off goes straight to the error queue.
+- **Measured savings, every Monday.** A job per live automation pulls last week's runs: items handled, and items a person still had to handle. Hours saved are set against the business case the report was published with. In the demo, the quote-reading agent hands about a third of the emails to a person (scanned PDFs), and the service says so.
+- **Volumes checked in Xero and Deputy.** For planned steps whose system has an API, a job counts the real monthly volume. A number off by more than 30% for two weeks in a row is flagged with who gave it: a source quote, the client's confirmation or the consultant's assumption. In the demo, Xero shows about 140 overdue invoices a month, not the 60 Alex assumed, and Deputy about 50 timesheets, not the 12 Rita confirmed.
+- **Re-plan with the client's approval.** When measured numbers change the order of the remaining sprints, the service proposes a re-plan. Only the consultant can send it and only the client can approve it; version 2 of the report is then emailed once, even when the first send times out.
+- **Admin.** The error queue (with retry and drop), the integrations and the environment variables each needs, who may do what, settings, and the audit log, whose chain breaks if any entry is edited.
+
+```bash
+python -m waypoint service              # the delivery demo: Mon 7 Dec to Mon 11 Jan on a fake clock
+cp .env.example .env && docker compose up   # the API on http://localhost:8014/docs
+```
+
+Every integration (Make, the Claude agent's run log, Xero, Deputy, email) is an adapter with a mock, so the demo and the tests run offline; the live clients read their credentials from the environment.
+
+| Part | File | What it decides |
+|---|---|---|
+| Service | `waypoint/service.py` | Shipping and verifying, the weekly measurement jobs, deviations and flags, re-plans and new report versions, who may do what |
+| API | `waypoint/api.py` | The HTTP endpoints, with `X-User` standing in for single sign-on |
+| Platform | `waypoint/platform/` | The SQLite store, jobs with retries and an error queue, roles, the audit chain, adapters with mocks, structured logs |
+
 ## Design choices
 
 - **Code decides, Claude drafts.** Claude is good at reading messy notes and turning them into a process map. Whether a claim is supported, what a step is worth, and what to build are decided by code the client can read.
@@ -59,6 +83,7 @@ Python 3.9+ with the standard library. The tests also use Node.js, to check that
 |---|---|
 | ![A step: the checks, its evidence, sourced numbers, fit and recommendation](docs/screenshots/step.png) | ![Value against build days, and steps ranked by return](docs/screenshots/opportunities.png) |
 | ![The 90-day roadmap with sprint capacity and what not to automate](docs/screenshots/roadmap.png) | ![The client report](docs/screenshots/report.png) |
+| ![Delivery: live automations measured against the business case, and the volumes the client's systems disproved](docs/screenshots/delivery.png) | ![Admin: jobs, incidents, integrations, roles and the audit log](docs/screenshots/admin.png) |
 
 ## License
 
