@@ -13,9 +13,51 @@ JUDGEMENT = re.compile(r"\b(judgement|judgment|depends on|case by case|has to st
 MONEY = re.compile(r"\b(bank|payments?|refund\w*|payroll|discounts?|invoices?)\b", re.I)
 SENSITIVE = re.compile(r"\b(sensitive|bank details|personal|medical)\b", re.I)
 URGENT = re.compile(r"\b(urgent|before 6am|out of hours|immediately)\b", re.I)
+DECISION = {"rule": 1.0, "extract": 0.7, "judgement": 0.0}
+INPUTS = {"structured": 1.0, "semi": 0.6, "unstructured": 0.4}
 WORD = re.compile(r"[a-z0-9%]+")
 NUM = re.compile(r"\d+(?:\.\d+)?")
 RISK_FLAGS = {"money": "moves or decides money", "sensitive": "touches sensitive data", "customer_facing": "goes to customers", "urgent": "is time-critical"}
+
+
+STEP_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,19}")
+
+
+def validate_map(recorded):
+    """What makes a workflow map unusable, before any of it is scored or shown: the model's output is
+    input like any other. An empty list means it is safe to build on."""
+    bad = []
+    flows = {w.get("id"): set(w.get("lanes", [])) for w in recorded.get("workflows", [])}
+    steps = recorded.get("steps", [])
+    ids = [s.get("id") for s in steps]
+    for i in list(flows) + ids:
+        if not isinstance(i, str) or not STEP_ID.fullmatch(i):
+            bad.append(f"bad id {i!r}")
+    if len(set(ids)) != len(ids):
+        bad.append("two steps share an id")
+    for s in steps:
+        sid = s.get("id")
+        if s.get("lane") not in flows.get(s.get("workflow"), set()):
+            bad.append(f"{sid}: unknown workflow or lane")
+        if s.get("decision") not in DECISION or s.get("inputs") not in INPUTS:
+            bad.append(f"{sid}: unknown decision or input type")
+        if not s.get("systems") or any(t not in TOOLS for t in s["systems"]):
+            bad.append(f"{sid}: names a system that isn't on the tool list")
+        for k in ("volume", "minutes"):
+            v = s.get(k)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 100000:   # also refuses NaN
+                bad.append(f"{sid}: {k} is not a positive number")
+        if any(d not in ids for d in s.get("after", [])):
+            bad.append(f"{sid}: comes after a step that doesn't exist")
+    after, settled = {s.get("id"): set(s.get("after", [])) & set(ids) for s in steps}, set()
+    while True:
+        ready = {i for i, d in after.items() if i not in settled and d <= settled}
+        if not ready:
+            break
+        settled |= ready
+    if len(settled) < len(after):
+        bad.append("steps wait for each other in a circle: " + ", ".join(sorted(str(i) for i in set(after) - settled)))
+    return bad
 
 
 def norm(s):
@@ -118,8 +160,7 @@ def risk(step):
 
 
 def fit(step, w):
-    d = {"rule": 1.0, "extract": 0.7, "judgement": 0.0}[step["decision"]]
-    i = {"structured": 1.0, "semi": 0.6, "unstructured": 0.4}[step["inputs"]]
+    d, i = DECISION[step["decision"]], INPUTS[step["inputs"]]
     apis = [TOOLS[t]["api"] for t in step["systems"]]
     sy = 1.0 if all(apis) else 0.5 if any(apis) else 0.0
     v = step["volume"]

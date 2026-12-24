@@ -108,7 +108,7 @@ def test_api(demo):
     from fastapi.testclient import TestClient
     from waypoint.api import make_app
     svc, _, until = fresh()
-    c = TestClient(make_app(svc))
+    c = TestClient(make_app(svc, dev=True))   # X-User is accepted only in dev mode
     assert c.post("/api/steps/S-06/ship", json={"external_id": "make-9"}, headers={"X-User": "rita"}).status_code == 403
     assert c.post("/api/steps/S-06/ship", json={"external_id": "make-9"}, headers={"X-User": "noor"}).status_code == 202
     assert c.post("/api/worker/run", headers={"X-User": "noor"}).status_code == 200
@@ -117,4 +117,5 @@ def test_api(demo):
     assert c.post("/api/measure", headers={"X-User": "alex"}).status_code == 202
     assert c.post("/api/replans/RP-9/approve", headers={"X-User": "rita"}).status_code == 404
     assert c.get("/api/flags", headers={"X-User": "nobody"}).status_code == 403
-    assert c.get("/api/health").json()["audit"]["ok"]
+    assert c.get("/api/audit", headers={"X-User": "ivy"}).json()["verify"]["ok"]
+    assert c.get("/readyz").json()["ok"]

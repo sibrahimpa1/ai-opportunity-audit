@@ -180,7 +180,7 @@
     var b = W.blockers(S.A.steps), t = totals(), R = S.A.roadmap;
     var h = '<div class="gate ' + (b.length ? "no" : "ok") + '"><div style="flex:1">' + (S.published ? "<b>Published.</b> Rita can read this version. Any edit withdraws it." : b.length ? "<b>Not ready to publish.</b> Every number must come from the sources, be confirmed by Halden, or be stated as your assumption." +
       "<ul>" + b.slice(0, 6).map(function (x) { return '<li><a data-step="' + x.step + '">' + x.step + "</a>: " + esc(x.text) + "</li>"; }).join("") + (b.length > 6 ? "<li>and " + (b.length - 6) + " more</li>" : "") + "</ul>" : "<b>Ready.</b> Nothing blocked; every number is sourced, confirmed or stated as an assumption.") + "</div>" +
-      (client() ? "" : '<button class="btn primary" data-act="publish"' + (b.length || S.published ? " disabled" : "") + ">Publish to Rita</button>") + '<button class="btn" onclick="window.print()">Print</button></div>';
+      (client() ? "" : '<button class="btn primary" data-act="publish"' + (b.length || S.published ? " disabled" : "") + ">Publish to Rita</button>") + '<button class="btn" data-act="print">Print</button></div>';
     var plan = [].concat.apply([], R.sprints).map(step);
     var top = plan.slice().sort(function (a, c) { return c.score.value - a.score.value; }).slice(0, 5);
     var assumptions = [];
@@ -313,6 +313,7 @@
     var act = t.dataset.act;
     if (t.dataset.step && !act) { S.step = t.dataset.step; if (S.view !== "map") drawer(); else render(); return; }
     if (act === "close") { S.step = null; if (location.hash.indexOf("#step/") === 0) history.replaceState(null, "", "#map"); return render(); }
+    if (act === "print") return window.print();
     if (act === "publish") {
       if (W.blockers(S.A.steps).length) return toast("Settle the open items first.");
       S.published = { by: S.user }; S.log.push({ who: S.user, what: "published the report" }); toast("Published. Rita can read it now."); return render();

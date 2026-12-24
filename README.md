@@ -59,16 +59,20 @@ The audit's numbers are a forecast. After the report goes out, a FastAPI service
 
 ```bash
 python -m waypoint service              # the delivery demo: Mon 7 Dec to Mon 11 Jan on a fake clock
-cp .env.example .env && docker compose up   # the API on http://localhost:8014/docs
+cp .env.example .env                    # set WAYPOINT_SECRET in it
+docker compose up -d                    # the API on http://localhost:8014
+docker compose exec waypoint python -m waypoint token alex   # a signed token for the Authorization header
 ```
 
-Every integration (Make, the Claude agent's run log, Xero, Deputy, email) is an adapter with a mock, so the demo and the tests run offline; the live clients read their credentials from the environment.
+Every integration (Make, the Claude agent's run log, Xero, Deputy, email) is an adapter, and only the mocks are included: connecting a real account means writing that adapter's `request` method. `WAYPOINT_DEV=1` accepts a plain `X-User` header and serves `/docs`, for your own machine only.
+
+**Safety and recovery.** Calls need a signed, expiring token, and the client can't see jobs, logs or the audit log. A job is claimed with a lease, so a crashed worker's job is picked up again and two workers never run the same one. A re-plan moves forward once, even with two approvals at the same moment. Reports, measured volumes and the weekly schedule survive a restart. A workflow map from the model is validated before anything uses it. The container runs as a non-root user on a read-only file system.
 
 | Part | File | What it decides |
 |---|---|---|
 | Service | `waypoint/service.py` | Shipping and verifying, the weekly measurement jobs, deviations and flags, re-plans and new report versions, who may do what |
-| API | `waypoint/api.py` | The HTTP endpoints, with `X-User` standing in for single sign-on |
-| Platform | `waypoint/platform/` | The SQLite store, jobs with retries and an error queue, roles, the audit chain, adapters with mocks, structured logs |
+| API | `waypoint/api.py` | The HTTP endpoints: signed tokens, request limits, security headers, health and readiness |
+| Platform | `waypoint/platform/` | The SQLite store with transactions, jobs with leases, retries and an error queue, tokens and roles, the audit chain, adapters with mocks, structured logs |
 
 ## Design choices
 

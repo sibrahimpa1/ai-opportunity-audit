@@ -1,5 +1,6 @@
-"""python -m waypoint demo | service | eval | site"""
+"""python -m waypoint demo | service | eval | site | token USER [HOURS]"""
 import json
+import os
 import sys
 
 from . import audit, evals
@@ -56,6 +57,14 @@ def main(argv):
     if cmd == "site":
         from . import sitebuild
         print("wrote", sitebuild.build())
+        return 0
+    if cmd == "token" and len(argv) > 1:
+        from .platform.auth import sign
+        from .service import USERS
+        if argv[1] not in USERS:
+            print("Users: " + ", ".join(USERS))
+            return 2
+        print(sign(os.environ.get("WAYPOINT_SECRET", ""), argv[1], float(argv[2]) if len(argv) > 2 else 8))
         return 0
     print(__doc__)
     return 2

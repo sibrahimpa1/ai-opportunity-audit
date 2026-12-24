@@ -16,6 +16,8 @@ from __future__ import annotations
 import calendar
 import json
 import logging
+import math
+import re
 import time
 
 from . import audit
@@ -25,7 +27,7 @@ from .platform.adapters import Mock
 from .platform.audit import Audit
 from .platform.auth import Forbidden, Roles
 from .platform.jobs import Jobs, Permanent
-from .platform.store import Store
+from .platform.store import Conflict, Store
 
 log = logging.getLogger("waypoint")
 
@@ -34,6 +36,7 @@ USERS = {"alex": {"name": "Alex Morgan", "role": "Consultant"}, "rita": {"name":
 PERMISSIONS = {
     "step.ship": ["Builder"], "replan.send": ["Consultant"], "replan.approve": ["Client"], "measure.run": ["Consultant", "Admin"],
     "errors.manage": ["Admin"], "settings.edit": ["Admin"], "read": ["Consultant", "Client", "Builder", "Admin"],
+    "worker.run": ["Consultant", "Builder", "Admin"], "ops.read": ["Consultant", "Builder", "Admin"], "logs.read": ["Admin"],
 }
 DEFAULT_SETTINGS = {"measure_weekday": "Mon", "measure_hour": 7, "tolerance": 0.30, "weeks_to_confirm": 2, "report_to": "rita@halden.example"}
 ENV = {"Make": ["MAKE_API_TOKEN", "MAKE_TEAM_ID"], "Claude agent": ["ANTHROPIC_API_KEY", "AGENT_LOG_URL"], "Xero": ["XERO_CLIENT_ID", "XERO_CLIENT_SECRET"],
@@ -42,6 +45,9 @@ PLATFORM = {"workflow": "Make", "agent": "Claude agent", "assist": "Claude agent
 # planned steps whose volume the client's systems can count, and how
 COUNTABLE = {"S-07": ("Xero", "overdue invoices sent a reminder"), "S-08": ("Xero", "bank lines to reconcile"),
              "S-10": ("Deputy", "sick calls logged"), "S-11": ("Deputy", "timesheets submitted")}
+EXTERNAL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}")
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+")
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 T0 = calendar.timegm((2026, 12, 7, 8, 0, 0))  # Mon 7 Dec 2026: day 1 of the roadmap
 WEEKS = 52 / 12
 
@@ -58,6 +64,28 @@ def fmt(ts):
 def week(ts):
     t = time.gmtime(ts)
     return f"{t.tm_year}-{t.tm_mon:02d}-{t.tm_mday:02d}"
+
+
+def monday(ts):
+    """The Monday of that week, so a second run in the same week counts the same week, not a new one."""
+    return week(ts - time.gmtime(ts).tm_wday * 86400)
+
+
+def number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+SETTING_RULES = {
+    "measure_weekday": (lambda v: v in DAYS, "Use Mon, Tue, Wed, Thu, Fri, Sat or Sun."),
+    "measure_hour": (lambda v: number(v) and v == int(v) and 0 <= v <= 23, "Use an hour from 0 to 23."),
+    "tolerance": (lambda v: number(v) and 0.05 <= v <= 1, "Use a share from 0.05 to 1."),
+    "weeks_to_confirm": (lambda v: number(v) and v == int(v) and 1 <= v <= 8, "Use 1 to 8 weeks."),
+    "report_to": (lambda v: isinstance(v, str) and bool(EMAIL.fullmatch(v)), "Enter one email address."),
+}
+
+
+def plain(rec):
+    return {k: v for k, v in rec.items() if not k.startswith("_")}
 
 
 def published_engagement():
@@ -79,16 +107,33 @@ class Service:
         self.roles = Roles(USERS, PERMISSIONS)
         self.adapters = adapters or {k: Mock(k) for k in ENV}
         self.e = engagement or published_engagement()
-        self.measured = {}           # step id -> {"volume": n} from the systems, once confirmed
-        self.reports = [{"version": 1, "at": "Mon 7 Dec 08:00", "roadmap": self.plan()["roadmap"], "why": "the audit as published"}]
+        if self.s.get("reports", "v1") is None:
+            self.s.put("reports", "v1", {"version": 1, "at": "Mon 7 Dec 08:00", "roadmap": self.published()["roadmap"], "why": "the audit as published"})
         for k, v in DEFAULT_SETTINGS.items():
             if self.s.setting(k) is None:
                 self.s.set_setting(k, v)
+        if self.s.get("schedule", "weekly") is None and self._due():   # measuring starts at the next due time, not in the past
+            self.s.put("schedule", "weekly", {"week": monday(self.s.clock())})
         self.jobs.handler("ship.verify")(lambda p, j: self._verify(p))
         self.jobs.handler("metrics.pull")(lambda p, j: self._pull(p))
         self.jobs.handler("volume.check")(lambda p, j: self._count(p))
         self.jobs.handler("report.issue")(lambda p, j: self._issue(p))
         self.jobs.handler("notify")(lambda p, j: self.adapters["Email"].call("send", to=p.get("to") or self.s.setting("report_to"), subject=p["subject"], text=p["text"]))
+
+    # ---------------------------------------------------------------- state: all of it is in the store, so a restart loses nothing
+    @property
+    def reports(self):
+        return sorted((plain(r) for r in self.s.list("reports")), key=lambda r: r["version"])
+
+    @property
+    def measured(self):
+        """step id -> {"volume": n, "since": week}: volumes the client's systems confirmed."""
+        return {m["step"]: {"volume": m["volume"], "since": m["since"]} for m in self.s.list("measured")}
+
+    def current(self):
+        """The roadmap in force: the latest approved re-plan, even while its report is still being sent."""
+        approved = [r for r in self.s.list("replans", status="approved")]
+        return max(approved, key=lambda r: int(r["id"].split("-")[1]))["to"] if approved else self.reports[-1]["roadmap"]
 
     # ---------------------------------------------------------------- helpers
     def _require(self, user, perm):
@@ -113,11 +158,14 @@ class Service:
         return audit.build(self.e.recorded, self.e.settings, self.e.edits)
 
     def step(self, sid, plan=None):
-        return audit.steps_by((plan or self.plan())["steps"], sid)
+        s = next((s for s in (plan or self.plan())["steps"] if s["id"] == sid), None)
+        if s is None:
+            raise KeyError(sid)
+        return s
 
     def source_of(self, sid):
         """Who gave the report's volume for a step."""
-        s = self.step(sid, audit.build(self.e.recorded, self.e.settings, self.e.edits))
+        s = self.step(sid, self.published())
         c = s["confirmed"]["volume"]
         if c is True:
             return f"quoted in {s['source']['source']}" if s.get("source") else "quoted in the sources"
@@ -126,31 +174,45 @@ class Service:
     # ---------------------------------------------------------------- shipping
     def ship(self, user, sid, external_id):
         self._require(user, "step.ship")
+        if not isinstance(external_id, str) or not EXTERNAL_ID.fullmatch(external_id):
+            raise ValueError("Give the id of the scenario or agent: letters, digits and . _ : - only")
         s = self.step(sid)
         if s["score"]["pick"] == "leave":
             raise ValueError(f"{sid} is left as it is in the report")
-        sprint = next((k for k, sp in enumerate(self.reports[-1]["roadmap"]["sprints"]) if sid in sp), None)
+        sprint = next((k for k, sp in enumerate(self.current()["sprints"]) if sid in sp), None)
         if sprint is None:
             raise ValueError(f"{sid} is not on the roadmap")
-        self.s.put("live", sid, {"step": sid, "name": s["name"], "pick": s["score"]["pick"], "platform": PLATFORM[s["score"]["pick"]],
-                                 "external_id": external_id, "shipped_by": user, "shipped_at": fmt(self.s.clock()), "sprint": sprint + 1}, status="checking")
-        self.audit.record(user, "step.shipped", sid, {"external_id": external_id}, USERS[user]["role"])
-        return self.jobs.enqueue("ship.verify", {"step": sid}, key=f"verify:{sid}:{external_id}")
+        with self.s.tx():
+            old, n = self.s.get("live", sid), 1
+            if old:
+                n = old.get("check", 1) + 1
+                job = self.jobs.get(old["job"]) if old.get("job") else None
+                if old["external_id"] == external_id and (old["_status"] == "live" or (job and job["status"] in ("queued", "retry", "running"))):
+                    return {"id": old.get("job"), "status": old["_status"], "duplicate": True}
+            rec = {"step": sid, "name": s["name"], "pick": s["score"]["pick"], "platform": PLATFORM[s["score"]["pick"]],
+                   "external_id": external_id, "shipped_by": user, "shipped_at": fmt(self.s.clock()), "sprint": sprint + 1, "check": n}
+            job = self.jobs.enqueue("ship.verify", {"step": sid, "external_id": external_id}, key=f"verify:{sid}:{external_id}" + (f":{n}" if n > 1 else ""))
+            self.s.put("live", sid, dict(rec, job=job["id"]), status="checking")
+            self.audit.record(user, "step.shipped", sid, {"external_id": external_id}, USERS[user]["role"])
+        return job
 
     def _verify(self, p):
         rec = self.s.get("live", p["step"])
+        if p.get("external_id", rec["external_id"]) != rec["external_id"]:
+            return {"live": False, "replaced_by": rec["external_id"]}
         r = self.adapters[rec["platform"]].call("get", id=rec["external_id"])
         if not r.get("active", True):
             raise Permanent(f"{rec['external_id']} is not switched on")
-        rec = {k: v for k, v in rec.items() if not k.startswith("_")}
-        self.s.put("live", p["step"], rec, status="live")
-        self.audit.record("system", "step.live", p["step"], {"external_id": rec["external_id"]})
+        with self.s.tx():
+            self.s.put("live", p["step"], plain(rec), status="live", expect_version=rec["_version"])
+            if rec["_status"] != "live":
+                self.audit.record("system", "step.live", p["step"], {"external_id": rec["external_id"]})
         return {"live": True}
 
     # ---------------------------------------------------------------- weekly measurements
     def weekly(self):
         """Monday morning: one job per live automation and one per countable planned step."""
-        wk = week(self.s.clock())
+        wk = monday(self.s.clock())
         for rec in self.s.list("live", status="live"):
             self.jobs.enqueue("metrics.pull", {"step": rec["step"], "week": wk}, key=f"pull:{rec['step']}:{wk}")
         live = {r["step"] for r in self.s.list("live")}
@@ -158,11 +220,28 @@ class Service:
             if sid not in live:
                 self.jobs.enqueue("volume.check", {"step": sid, "week": wk}, key=f"count:{sid}:{wk}")
 
+    def _due(self):
+        t = time.gmtime(self.s.clock())
+        return (t.tm_wday, t.tm_hour) >= (DAYS.index(self.s.setting("measure_weekday")), int(self.s.setting("measure_hour")))
+
+    def tick(self):
+        """Called by the worker: queue this week's measurements once their day and hour have come.
+        A service that was down at the time catches up when it is back."""
+        wk = monday(self.s.clock())
+        if self._due() and (self.s.get("schedule", "weekly") or {}).get("week") != wk:
+            with self.s.tx():
+                self.weekly()
+                self.s.put("schedule", "weekly", {"week": wk})
+            return True
+        return False
+
     def _pull(self, p):
         rec = self.s.get("live", p["step"])
         s = self.step(p["step"])
         r = self.adapters[rec["platform"]].call("runs", id=rec["external_id"], week=p["week"])
         items, exc = r["items"], r["exceptions"]
+        if not (number(items) and number(exc) and 0 <= exc <= items):
+            raise Permanent(f"the {rec['platform']} run log doesn't add up: {items} items, {exc} exceptions")
         share = PICKS[s["score"]["pick"]]["share"]
         saved_wk = round((items - exc) * s["minutes"] / 60 * share, 1)
         forecast_wk = round(self.step(p["step"], self.published())["score"]["saved"] / WEEKS, 1)
@@ -178,25 +257,30 @@ class Service:
     def _count(self, p):
         system, what = COUNTABLE[p["step"]]
         r = self.adapters[system].call("count", what=what, week=p["week"])
+        if not (number(r["count"]) and r["count"] >= 0):
+            raise Permanent(f"{system} returned {r['count']!r}, not a count")
         self.s.put("counts", f"{p['step']}:{p['week']}", {"step": p["step"], "week": p["week"], "system": system, "what": what, "count": r["count"]})
         self._compare(p["step"], r["count"] * WEEKS, p["week"], system)
         return r
 
     def _compare(self, sid, monthly, wk, where):
-        report = self.step(sid, audit.build(self.e.recorded, self.e.settings, self.e.edits))["volume"]
-        off = (monthly - report) / report
-        hist = self.s.get("deviations", sid) or {"step": sid, "weeks": []}
-        weeks = [w for w in hist["weeks"] if w["week"] != wk] + [{"week": wk, "monthly": round(monthly), "off": round(off, 2)}]
-        self.s.put("deviations", sid, {"step": sid, "report": report, "source": self.source_of(sid), "where": where, "weeks": weeks})
+        report = self.step(sid, self.published())["volume"]
         tol, need = float(self.s.setting("tolerance")), int(self.s.setting("weeks_to_confirm"))
-        recent = weeks[-need:]
-        if len(recent) == need and all(abs(w["off"]) > tol and (w["off"] > 0) == (off > 0) for w in recent):
-            avg = round(sum(w["monthly"] for w in recent) / need)
-            if self.measured.get(sid, {}).get("volume") != avg:
-                self.measured[sid] = {"volume": avg, "since": wk}
-                self._flag(sid, "volume", f"the report says {report} a month, {self.source_of(sid)}; {where} shows about {avg}", wk,
-                           {"report": report, "measured": avg})
-                self._replan(wk)
+        with self.s.tx():
+            hist = self.s.get("deviations", sid) or {"step": sid, "weeks": []}
+            weeks = sorted([w for w in hist["weeks"] if w["week"] != wk] + [{"week": wk, "monthly": round(monthly), "off": round((monthly - report) / report, 2)}],
+                           key=lambda w: w["week"])
+            self.s.put("deviations", sid, {"step": sid, "report": report, "source": self.source_of(sid), "where": where, "weeks": weeks})
+            recent = weeks[-need:]
+            days = [calendar.timegm(time.strptime(w["week"], "%Y-%m-%d")) // 86400 for w in recent]
+            in_a_row = len(recent) == need and all(b - a == 7 for a, b in zip(days, days[1:]))
+            if in_a_row and all(abs(w["off"]) > tol and (w["off"] > 0) == (recent[-1]["off"] > 0) for w in recent):
+                avg = round(sum(w["monthly"] for w in recent) / need)
+                if avg > 0 and self.measured.get(sid, {}).get("volume") != avg:
+                    self.s.put("measured", sid, {"step": sid, "volume": avg, "since": recent[-1]["week"]})
+                    self._flag(sid, "volume", f"the report says {report} a month, {self.source_of(sid)}; {where} shows about {avg}", wk,
+                               {"report": report, "measured": avg})
+                    self._replan(wk)
 
     def _flag(self, sid, kind, text, wk, detail):
         fid = f"{sid}:{kind}"
@@ -207,7 +291,13 @@ class Service:
 
     # ---------------------------------------------------------------- re-plan and new report
     def _replan(self, wk):
-        cur, new = self.reports[-1]["roadmap"], self.plan()["roadmap"]
+        cur, new = self.current(), self.plan()["roadmap"]
+        waiting = [r for r in self.s.list("replans") if r["_status"] in ("proposed", "sent")]
+        if waiting and waiting[-1]["to"]["sprints"] == new["sprints"]:
+            return
+        for r in waiting:   # newer numbers replace a proposal nobody has approved
+            self.s.put("replans", r["id"], plain(r), status="superseded")
+            self.audit.record("measure", "replan.superseded", r["id"], {})
         if cur["sprints"][1:] == new["sprints"][1:]:
             return
         pid = f"RP-{len(self.s.list('replans')) + 1}"
@@ -223,50 +313,64 @@ class Service:
                                     "sent_by": None, "approved_by": None}, status="proposed")
         self.audit.record("measure", "replan.proposed", pid, {"moves": moves})
 
-    def send_replan(self, user, pid):
-        self._require(user, "replan.send")
+    def _open_replan(self, user, perm, pid, needs):
         r = self.s.get("replans", pid)
         if r is None:
             raise KeyError(pid)
-        r = {k: v for k, v in r.items() if not k.startswith("_")} | {"sent_by": user, "sent_at": fmt(self.s.clock())}
-        self.s.put("replans", pid, r, status="sent")
-        self.audit.record(user, "replan.sent", pid, {}, USERS[user]["role"])
-        self.jobs.enqueue("notify", {"subject": f"Re-plan {pid} for your approval", "text": "; ".join(f"{m['step']}: days {30 * m['from'] - 29}-{30 * m['from']} to {30 * m['to'] - 29}-{30 * m['to']}" for m in r["moves"])},
-                          key=f"notify:replan:{pid}")
+        if r["_status"] != needs:
+            if perm == "replan.approve" and r["_status"] == "proposed":
+                self._refuse(user, perm, f"{pid} has not been sent by the consultant yet")
+            raise Conflict(f"{pid} is already {r['_status']}")
         return r
+
+    def send_replan(self, user, pid):
+        self._require(user, "replan.send")
+        r = self._open_replan(user, "replan.send", pid, "proposed")
+        out = dict(plain(r), sent_by=user, sent_at=fmt(self.s.clock()))
+        with self.s.tx():
+            self.s.put("replans", pid, out, status="sent", expect_version=r["_version"])
+            self.audit.record(user, "replan.sent", pid, {}, USERS[user]["role"])
+            self.jobs.enqueue("notify", {"subject": f"Re-plan {pid} for your approval", "text": "; ".join(f"{m['step']}: days {30 * m['from'] - 29}-{30 * m['from']} to {30 * m['to'] - 29}-{30 * m['to']}" for m in r["moves"])},
+                              key=f"notify:replan:{pid}")
+        return out
 
     def approve_replan(self, user, pid):
         self._require(user, "replan.approve")
-        r = self.s.get("replans", pid)
-        if r is None:
-            raise KeyError(pid)
-        if r["_status"] != "sent":
-            self._refuse(user, "replan.approve", f"{pid} has not been sent by the consultant yet")
-        r = {k: v for k, v in r.items() if not k.startswith("_")} | {"approved_by": user, "approved_at": fmt(self.s.clock())}
-        self.s.put("replans", pid, r, status="approved")
-        self.audit.record(user, "replan.approved", pid, {}, USERS[user]["role"])
-        v = self.reports[-1]["version"] + 1
-        self.jobs.enqueue("report.issue", {"version": v, "replan": pid}, key=f"report:v{v}")
-        return r
+        r = self._open_replan(user, "replan.approve", pid, "sent")
+        out = dict(plain(r), approved_by=user, approved_at=fmt(self.s.clock()))
+        with self.s.tx():
+            self.s.put("replans", pid, out, status="approved", expect_version=r["_version"])
+            self.audit.record(user, "replan.approved", pid, {}, USERS[user]["role"])
+            self.jobs.enqueue("report.issue", {"replan": pid}, key=f"report:{pid}")
+        return out
 
     def _issue(self, p):
-        if any(x["version"] == p["version"] for x in self.reports):
-            return {"version": p["version"], "duplicate": True}
-        r = self.s.get("replans", p["replan"])
-        self.adapters["Email"].call("send", to=self.s.setting("report_to"), subject=f"Halden roadmap, version {p['version']}",
+        """Emails the new version, then records it. A crash between the two sends the email again with the
+        same key, so the mail provider can drop the copy."""
+        done = next((x for x in self.reports if x.get("replan") == p["replan"]), None)
+        if done:
+            return {"version": done["version"], "duplicate": True}
+        r, v = self.s.get("replans", p["replan"]), self.reports[-1]["version"] + 1
+        self.adapters["Email"].call("send", to=self.s.setting("report_to"), subject=f"Halden roadmap, version {v}", key=f"report:{p['replan']}",
                                     text="Measured volumes replace the estimates they disproved; the remaining sprints are re-ordered.")
-        self.reports.append({"version": p["version"], "at": fmt(self.s.clock()), "roadmap": r["to"], "why": f"re-plan {p['replan']} approved by {USERS[r['approved_by']]['name']}"})
-        self.audit.record("system", "report.issued", f"v{p['version']}", {"replan": p["replan"]})
-        return {"version": p["version"]}
+        with self.s.tx():
+            self.s.put("reports", f"v{v}", {"version": v, "at": fmt(self.s.clock()), "roadmap": r["to"], "replan": p["replan"],
+                                            "why": f"re-plan {p['replan']} approved by {USERS[r['approved_by']]['name']}"})
+            self.audit.record("system", "report.issued", f"v{v}", {"replan": p["replan"]})
+        return {"version": v}
 
     # ---------------------------------------------------------------- settings, errors, views
     def update_setting(self, user, key, value):
         self._require(user, "settings.edit")
         if key not in DEFAULT_SETTINGS:
             raise KeyError(key)
-        old = self.s.setting(key)
-        self.s.set_setting(key, value)
-        self.audit.record(user, "setting.changed", key, {"from": old, "to": value}, USERS[user]["role"])
+        ok, rule = SETTING_RULES[key]
+        if not ok(value):
+            raise ValueError(rule)
+        with self.s.tx():
+            old = self.s.setting(key)
+            self.s.set_setting(key, value)
+            self.audit.record(user, "setting.changed", key, {"from": old, "to": value}, USERS[user]["role"])
         return {key: value}
 
     def error_action(self, user, job_id, action):
@@ -324,15 +428,15 @@ def demo_run():
     def attempt(fn, *a):
         try:
             return fn(*a)
-        except (Forbidden, KeyError, ValueError) as e:
+        except (Forbidden, Conflict, KeyError, ValueError) as e:
             log.info("refused", extra={"ctx": {"action": fn.__name__, "why": str(e)}})
 
     def until(ts):
         while clock[0] < ts:
             svc.jobs.run_due()
             t = time.gmtime(clock[0])
-            if t.tm_wday == 0 and t.tm_hour == int(svc.s.setting("measure_hour")) and t.tm_min == 0:
-                svc.weekly()
+            if t.tm_wday == 0 and t.tm_min == 0:
+                svc.tick()
             clock[0] += 60
         svc.jobs.run_due()
 

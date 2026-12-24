@@ -1,6 +1,8 @@
 """Builds site/index.html. The checked steps, scores and evals come from the same Python
 code the tests run; web/scoring.js recomputes scores and the roadmap when someone edits,
 and tests/test_parity.py keeps it identical to audit.py."""
+import base64
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -23,13 +25,20 @@ def payload():
             "baseline": audit.build(), "evals": evals.run(), "service": service.svc_payload()}
 
 
+def script_json(obj):
+    """JSON that can't close its script element or open a comment, whatever the data says."""
+    data = json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
+    return data.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+
+
 def build(out=ROOT / "site" / "index.html"):
-    html = (WEB / "index.html").read_text()
-    data = json.dumps(payload(), separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
-    for key, val in (("/*CSS*/", (WEB / "style.css").read_text()), ("/*DATA*/", "window.WAYPOINT = " + data + ";"),
-                     ("/*SCORING*/", (WEB / "scoring.js").read_text()), ("/*APP*/", (WEB / "app.js").read_text())):
-        html = html.replace(key, val)
+    parts = {"CSS": (WEB / "style.css").read_text(), "DATA": "window.WAYPOINT = " + script_json(payload()) + ";",
+             "SCORING": (WEB / "scoring.js").read_text(), "APP": (WEB / "app.js").read_text()}
+    # the page may run only the scripts it was built with, load nothing and send nothing
+    hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(parts[k].encode()).digest()).decode() + "'" for k in ("DATA", "SCORING", "APP"))
+    parts["CSP"] = f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+    html = re.sub(r"/\*(CSS|DATA|SCORING|APP|CSP)\*/", lambda m: parts[m.group(1)], (WEB / "index.html").read_text())
     assert not re.search(r"<script[^>]+src=|<link[^>]+href=\"http", html), "the demo page must be self-contained"
     Path(out).parent.mkdir(exist_ok=True)
     Path(out).write_text(html)
-    return str(Path(out).relative_to(ROOT))
+    return str(Path(out).relative_to(ROOT)) if Path(out).is_relative_to(ROOT) else str(out)

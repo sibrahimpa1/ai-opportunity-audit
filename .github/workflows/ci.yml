@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     strategy:
@@ -14,16 +19,17 @@ jobs:
           - os: ubuntu-latest
             python: "3.12"
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ matrix.python }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
       - run: pip install -r requirements.txt -r requirements-service.txt
-      - name: Tests (source checks, scoring, picks, roadmap, roles, browser scoring = Python, the delivery service and its API)
+      - name: Tests
         run: python -m pytest -q
       - name: Evals on planted mistakes
         run: python -m waypoint eval > /dev/null
@@ -36,3 +42,18 @@ jobs:
           cp site/index.html /tmp/site.html
           python -m waypoint site
           diff -q /tmp/site.html site/index.html
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker build -t waypoint .
+      - name: Starts as a non-root user, answers, and refuses to start without a secret
+        run: |
+          ! docker run --rm waypoint
+          docker run -d --name w -e WAYPOINT_SECRET=$(openssl rand -hex 32) -p 8000:8000 waypoint
+          for i in $(seq 20); do curl -fs localhost:8000/readyz && break; sleep 1; done
+          curl -fs localhost:8000/readyz
+          test "$(docker exec w id -u)" = 10001
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-User: ivy' localhost:8000/api/logs)" = 401
+          docker stop -t 25 w && test "$(docker inspect -f '{{.State.ExitCode}}' w)" = 0
