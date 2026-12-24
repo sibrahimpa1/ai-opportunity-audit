@@ -4,10 +4,11 @@ An AI opportunity audit for a services business. It turns SOPs and interview not
 
 **[Live demo](https://sibrahimpa1.github.io/ai-opportunity-audit/)**. The company, the people and the documents are made up, and the workflow map is sample output, not a live model answer.
 
-![The process map with one step open: its figures, ranges and the source quote](docs/screenshots/map.png)
+![The overview: steps by build days and value, the plan in use and what is still to settle](docs/screenshots/overview.png)
 
 ## What you can do
 
+- **See where to start.** Every step sits on one chart by build effort and yearly value, next to the plan in use and the questions still open.
 - **Settle the sources.** A quote that isn't in the documents, or a number nobody gave, blocks the step. The right line or number is offered next to it. The consultant fixes sources, the client confirms numbers.
 - **Plan under limits.** Set a budget, build days, risk, and how many changes one team can take in 30 days. The planner finds the plan with the best return, says why each other step is out, and shows what a bigger budget would add. Pin a step to a sprint or drag it, keep plans to compare, then put one in use.
 - **See the range, not one number.** Each volume and time has a low and a high that depend on where it came from. A simulation gives the range of returns, and the plan lists the numbers that could change it, with the value above which a step is worth building.
@@ -17,8 +18,9 @@ An AI opportunity audit for a services business. It turns SOPs and interview not
 
 | | |
 |---|---|
-| ![The planner: limits, plans compared, sprints and the range of outcomes](docs/screenshots/plan.png) | ![Workload per role and waiting time per step](docs/screenshots/workload.png) |
-| ![The client report](docs/screenshots/report.png) | ![Measured savings against the forecast](docs/screenshots/delivery.png) |
+| ![The process map with one step open](docs/screenshots/map.png) | ![The planner: limits, plans compared, sprints and the range of outcomes](docs/screenshots/plan.png) |
+| ![Workload per role and waiting time per step](docs/screenshots/workload.png) | ![The client report](docs/screenshots/report.png) |
+| ![Measured savings against the forecast](docs/screenshots/delivery.png) | |
 
 ## Run it
 

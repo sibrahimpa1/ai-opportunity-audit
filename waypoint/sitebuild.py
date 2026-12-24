@@ -38,11 +38,12 @@ def script_json(obj):
 
 
 def build(out=ROOT / "site" / "index.html"):
-    parts = {"CSS": (WEB / "style.css").read_text(), "DATA": "window.WAYPOINT = " + script_json(payload()) + ";",
-             "SCORING": (WEB / "scoring.js").read_text() + (WEB / "engine.js").read_text(), "APP": (WEB / "app.js").read_text()}
+    font = base64.b64encode((WEB / "vendor" / "manrope.woff2").read_bytes()).decode()
+    parts = {"CSS": (WEB / "style.css").read_text().replace("FONT", "data:font/woff2;base64," + font), "DATA": "window.WAYPOINT = " + script_json(payload()) + ";",
+             "SCORING": (WEB / "scoring.js").read_text() + (WEB / "engine.js").read_text(), "APP": (WEB / "icons.js").read_text() + (WEB / "app.js").read_text()}
     # the page may run only the scripts it was built with, load nothing and send nothing
     hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(parts[k].encode()).digest()).decode() + "'" for k in ("DATA", "SCORING", "APP"))
-    parts["CSP"] = f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+    parts["CSP"] = f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
     html = re.sub(r"/\*(CSS|DATA|SCORING|APP|CSP)\*/", lambda m: parts[m.group(1)], (WEB / "index.html").read_text())
     assert not re.search(r"<script[^>]+src=|<link[^>]+href=\"http", html), "the demo page must be self-contained"
     Path(out).parent.mkdir(exist_ok=True)
