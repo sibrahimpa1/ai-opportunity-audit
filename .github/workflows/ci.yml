@@ -50,10 +50,10 @@ jobs:
       - run: docker build -t waypoint .
       - name: Starts as a non-root user, answers, and refuses to start without a secret
         run: |
-          ! docker run --rm waypoint
-          docker run -d --name w -e WAYPOINT_SECRET=$(openssl rand -hex 32) -p 8000:8000 waypoint
+          if docker run --rm waypoint; then echo 'started without a secret'; exit 1; fi
+          docker run -d --name service -e WAYPOINT_SECRET=$(openssl rand -hex 32) -p 8000:8000 waypoint
           for i in $(seq 20); do curl -fs localhost:8000/readyz && break; sleep 1; done
           curl -fs localhost:8000/readyz
-          test "$(docker exec w id -u)" = 10001
+          test "$(docker exec service id -u)" = 10001
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-User: ivy' localhost:8000/api/logs)" = 401
-          docker stop -t 25 w && test "$(docker inspect -f '{{.State.ExitCode}}' w)" = 0
+          docker stop -t 25 service && test "$(docker inspect -f '{{.State.ExitCode}}' service)" = 0
