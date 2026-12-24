@@ -632,8 +632,8 @@
   let pressing = false, waiting = null;
   const flush = () => { const f = waiting; waiting = null; if (f) f(); };
   document.addEventListener("pointerdown", () => { pressing = true; }, true);
-  ["pointerup", "pointercancel"].forEach((t) => document.addEventListener(t, () => { pressing = false; setTimeout(flush); }, true));
-  document.addEventListener("keydown", flush, true);   // an edit is saved before the next key acts on the page
+  ["pointerup", "pointercancel", "keyup"].forEach((t) => document.addEventListener(t, () => { pressing = false; setTimeout(flush); }, true));
+  document.addEventListener("keydown", () => { if (waiting) pressing = true; }, true);   // the button under a key must stay until it is released
   document.addEventListener("click", (e) => {
     const demo = $(".me[open]");
     if (demo && !demo.contains(e.target)) demo.open = false;
@@ -643,7 +643,7 @@
     if (t.dataset.a) return act[t.dataset.a](t.dataset, t);
     select(U.step === t.dataset.step ? null : t.dataset.step, t.dataset.f);
   });
-  document.addEventListener("change", (e) => { const f = changed[e.target.dataset.c]; if (!f) return; const el = e.target, run = () => { el.removeAttribute("aria-invalid"); f(el, el.value === "" ? NaN : +el.value); }; flush(); waiting = run; if (!pressing || el.tagName !== "INPUT") setTimeout(flush); });   // after the focus has moved on, so it is kept
+  document.addEventListener("change", (e) => { const f = changed[e.target.dataset.c]; if (!f) return; const el = e.target, run = () => { el.removeAttribute("aria-invalid"); f(el, el.value === "" ? NaN : +el.value); }; flush(); waiting = run; if (!pressing || el.tagName !== "INPUT") setTimeout(() => { if (!pressing) flush(); }); });   // after the focus has moved on, so it is kept
   addEventListener("storage", (e) => {   // another tab of this page saved: go on from there, as the person this tab shows
     if (e.key !== KEY || !e.newValue) return;
     const user = S.user;
