@@ -8,6 +8,9 @@
     GET  /api/benefits, /api/deviations, /api/flags, /api/replans, /api/reports     any role
     POST /api/steps/{id}/ship {external_id}     builder: a Make scenario or agent is live; a job checks it
     POST /api/measure                           consultant or admin: run this week's measurements now
+    GET  /api/opportunities.csv                 any role
+    POST /api/scenarios {limits}                any role: the best plan for those limits, its range, what matters, where work queues
+    POST /api/replans {limits}                  consultant: propose that plan for the remaining sprints
     POST /api/replans/{id}/send                 consultant
     POST /api/replans/{id}/approve              client; only a re-plan the consultant sent
     GET  /api/jobs, /api/errors, /api/audit, /api/integrations      everyone but the client
@@ -23,7 +26,7 @@ from contextlib import asynccontextmanager
 
 try:
     from fastapi import Body, Depends, FastAPI, Header, HTTPException
-    from fastapi.responses import JSONResponse
+    from fastapi.responses import JSONResponse, Response
 except ImportError:  # pragma: no cover
     FastAPI = None
 
@@ -31,6 +34,7 @@ from .platform.auth import MIN_SECRET, Forbidden, Unauthenticated, verify
 from .platform.jobs import NotDead, Worker
 from .platform.logs import RECENT, redact
 from .platform.store import Conflict
+from .planner import BadScenario
 from .service import Service
 
 log = logging.getLogger("api")
@@ -88,7 +92,7 @@ def make_app(svc, secret=None, dev=False, worker=None):
     app = FastAPI(title="Waypoint", version="3.0", lifespan=lifespan, docs_url="/docs" if dev else None, redoc_url=None, openapi_url="/openapi.json" if dev else None)
     app.add_middleware(Edge, headers=not dev)
 
-    for exc, code in ((Unauthenticated, 401), (Forbidden, 403), (Conflict, 409), (NotDead, 409), (ValueError, 409)):
+    for exc, code in ((Unauthenticated, 401), (Forbidden, 403), (Conflict, 409), (NotDead, 409), (BadScenario, 422), (ValueError, 409)):
         app.add_exception_handler(exc, lambda _, e, code=code: JSONResponse({"detail": str(e)}, code, {"WWW-Authenticate": "Bearer"} if code == 401 else None))
     app.add_exception_handler(KeyError, lambda _, e: JSONResponse({"detail": "Not found."}, 404))
 
@@ -140,6 +144,18 @@ def make_app(svc, secret=None, dev=False, worker=None):
     def measure(who: str = Depends(allowed("measure.run"))):
         svc.weekly()
         return svc.jobs.counts()
+
+    @app.get("/api/opportunities.csv")
+    def opportunities(who: str = Depends(allowed("read"))):
+        return Response(svc.csv(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="opportunities.csv"'})
+
+    @app.post("/api/scenarios")
+    def explore(body: dict = Body(...), who: str = Depends(caller)):
+        return svc.explore(who, body)
+
+    @app.post("/api/replans", status_code=201)
+    def propose(body: dict = Body(...), who: str = Depends(caller)):
+        return svc.propose_scenario(who, body)
 
     @app.post("/api/replans/{pid}/send")
     def send(pid: str, who: str = Depends(caller)):

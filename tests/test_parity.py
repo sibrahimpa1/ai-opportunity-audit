@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from waypoint import audit
+from waypoint import audit, flow, planner, ranges
 from waypoint.data import PEOPLE, PICKS, SETTINGS, TOOLS
-from waypoint.sitebuild import checked
+from waypoint.sitebuild import checked, engine
 
 HERE = Path(__file__).parent
 
@@ -26,7 +26,23 @@ def scenarios():
                           "settings": dict(SETTINGS, loaded_rate=rate, sprint_days=days, min_hours=mh)})
     s.append({"edits": {"S-13": {"volume": {"value": 80, "by": "rita"}}, "S-04": {"volume": {"value": 70, "by": "alex"}}},
               "settings": dict(SETTINGS, weights={"decision": 40, "inputs": 20, "systems": 20, "volume": 20})})
-    return s
+    return s + planning()
+
+
+SETTLED = {"S-03": {"evidence": {"source": "SOP-1", "line": 4}}, "S-07": {"volume": {"value": 60, "by": "alex"}},
+           "S-02": {"volume": {"value": 30, "by": "rita"}, "minutes": {"value": 8, "by": "rita"}}}
+
+
+def planning():
+    """Scenarios for the planner, the ranges and the process simulation, with awkward limits on purpose."""
+    given = [{}, {"horizon": 12}, {"horizon": 36, "team_limit": None}, {"budget": 7300, "sprint_days": 7}, {"stance": "cautious"}, {"stance": "cautious", "horizon": 36, "budget": 21000},
+             {"max_risk": "medium"}, {"max_risk": "low", "horizon": 36}, {"pins": {"S-06": "out", "S-08": 0, "S-05": "in"}, "team_limit": 1}, {"from": 1, "pins": {"S-06": 0}},
+             {"sprint_days": 3, "pins": {"S-09": "in"}}, {"budget": 0}]
+    out = [{"edits": SETTLED, "settings": SETTINGS, "plan": g} for g in given]
+    odd = dict(SETTINGS, loaded_rate=41.5, day_rate=715.25, sprint_days=11, staff=dict(SETTINGS["staff"], Finance=31, Coordinator=52))
+    out.append({"edits": dict(SETTLED, **{"S-09": {"range": {"volume": [90, 400]}}, "S-06": {"range": {"minutes": [2, 6]}}, "S-01": {"exclude": True}}), "settings": odd, "plan": {"horizon": 24, "budget": 19000}})
+    out.append({"edits": {"S-07": {"volume": {"value": 141, "by": "alex"}}, "S-04": {"volume": {"value": 70, "by": "alex"}}}, "settings": odd, "plan": {"stance": "cautious"}})
+    return out
 
 
 def test_browser_scoring_matches_python():
@@ -35,7 +51,7 @@ def test_browser_scoring_matches_python():
     sc = scenarios()
     with tempfile.TemporaryDirectory() as tmp:
         cin, cout = Path(tmp) / "in.json", Path(tmp) / "out.json"
-        cin.write_text(json.dumps({"D": {"people": PEOPLE, "picks": PICKS, "tools": TOOLS}, "checked": checked(), "scenarios": sc}))
+        cin.write_text(json.dumps({"D": {"people": PEOPLE, "picks": PICKS, "tools": TOOLS, "engine": engine()}, "checked": checked(), "scenarios": sc}))
         run = subprocess.run(["node", str(HERE / "parity.js"), str(cin), str(cout)], capture_output=True, text=True)
         assert run.returncode == 0, run.stderr
         got = json.loads(cout.read_text())
@@ -48,3 +64,11 @@ def test_browser_scoring_matches_python():
             assert b["excluded"] == bool(a.get("excluded"))
         assert js["roadmap"] == py["roadmap"], (scen, js["roadmap"], py["roadmap"])
         assert js["blockers"] == audit.blockers(py)
+        if scen.get("plan") is None:
+            continue
+        st, S = scen["settings"], py["steps"]
+        full, p = planner.scenario(scen["plan"], st), planner.plan(S, st, scen["plan"])
+        want = {"plan": p, "evaluated": planner.evaluate(S, py["roadmap"]["sprints"], st, full), "risk": ranges.simulate(S, p["sprints"], st, full["horizon"]),
+                "sensitivity": ranges.sensitivity(S, p["sprints"], st, full["horizon"]), "stages": flow.stages(S, st, p["sprints"])}
+        for part, value in want.items():
+            assert js["engine"][part] == json.loads(json.dumps(value)), (part, scen["plan"])

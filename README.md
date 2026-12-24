@@ -30,6 +30,7 @@ The demo is a made-up commercial cleaning company, Halden Facilities, and its co
 
 ```bash
 python -m waypoint demo    # the checked map, fixes and confirmations, the roadmap, publishing, the evals
+python -m waypoint plan budget=20000 horizon=24 max_risk=medium   # the best plan under those limits
 python -m waypoint eval    # planted mistakes that must be caught, and the guardrails
 python -m waypoint site    # rebuild the live demo
 pip install -r requirements.txt && python -m pytest -q
@@ -43,9 +44,12 @@ Python 3.9+ with the standard library. The tests also use Node.js, to check that
 |---|---|---|
 | Sources | `waypoint/data.py` | The client's SOPs, interviews and tools, the rubric settings and the solution types |
 | Audit | `waypoint/audit.py` | Source checks, number checks and suggestions, label corrections from the sources, duplicates, fit, risk, the recommendation, value and payback, the roadmap, what blocks publishing |
+| Planner | `waypoint/planner.py` | The best plan for a budget, build capacity, risk limit and changes per team; why a step is out; what one more of each limit adds |
+| Ranges | `waypoint/ranges.py` | How sure each number is, from where it came from; the Monte Carlo range of the plan; which numbers could change it |
+| Flow | `waypoint/flow.py` | Queues and waiting times per role, today and after each sprint |
 | Engagement | `waypoint/engagement.py` | Who may change what (the consultant links sources, overrides and changes the rubric; the client confirms numbers), publishing, and withdrawing on any edit |
 | Evals | `waypoint/evals.py` | Mistakes planted in the recorded output, each of which must be caught, no false alarms on correct steps, and the guardrails |
-| Browser scoring | `web/scoring.js` | Applying edits, scoring and the roadmap in the page; `tests/test_parity.py` requires the same results as `audit.py` |
+| Browser | `web/scoring.js`, `web/engine.js` | The same scoring, planner, ranges and simulation in the page; `tests/test_parity.py` requires the same numbers as Python |
 
 ## The service: delivery and benefits tracking
 

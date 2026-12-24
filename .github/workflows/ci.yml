@@ -34,7 +34,7 @@ jobs:
       - name: Evals on planted mistakes
         run: python -m waypoint eval > /dev/null
       - name: Offline demo
-        run: python -m waypoint demo
+        run: python -m waypoint demo && python -m waypoint plan budget=20000 max_risk=medium
       - name: Delivery service demo
         run: python -m waypoint service
       - name: Live demo page is up to date

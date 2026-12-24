@@ -15,13 +15,15 @@ SETTINGS = {
     "sprint_days": 12,          # build days available in each 30-day sprint
     "min_hours": 4,             # below this many hours a month, leave the step as it is
     "weights": {"decision": 30, "inputs": 25, "systems": 20, "volume": 25},
+    # hours a month each role has for this work (HRS-1)
+    "staff": {"Coordinator": 64, "Operations Director": 6, "Finance": 46, "Scheduler": 42, "Supervisors": 8, "Site leads": 24, "Office": 10},
 }
 
 # What each kind of solution automates, how long it takes to build, and what it costs to run.
 PICKS = {
-    "workflow": {"label": "Make or Zapier workflow", "share": 0.9, "base_days": 2, "run_year": 300},
-    "agent": {"label": "Claude agent, person reviews", "share": 0.7, "base_days": 5, "run_per_item": 0.05},
-    "assist": {"label": "AI drafts, person decides", "share": 0.4, "base_days": 3, "run_per_item": 0.03},
+    "workflow": {"label": "Make or Zapier workflow", "share": 0.9, "base_days": 2, "run_year": 300, "share_range": [0.75, 0.97], "days_range": [0.8, 1.4]},
+    "agent": {"label": "Claude agent, person reviews", "share": 0.7, "base_days": 5, "run_per_item": 0.05, "share_range": [0.45, 0.85], "days_range": [0.9, 1.8]},
+    "assist": {"label": "AI drafts, person decides", "share": 0.4, "base_days": 3, "run_per_item": 0.03, "share_range": [0.2, 0.55], "days_range": [0.9, 1.5]},
     "leave": {"label": "Leave as it is", "share": 0.0, "base_days": 0, "run_year": 0},
 }
 
@@ -35,6 +37,9 @@ TOOLS = {
     "Supplier portal": {"api": False, "what": "Ordering cleaning supplies; web form only"},
     "Paper forms": {"api": False, "what": "Weekly stock counts at each site"},
 }
+
+# Steps with their own trigger. Everything else starts when the step before it is done, or at any time.
+ARRIVALS = {"S-05": "spread", "S-06": "monthly", "S-06b": "monthly", "S-07": "spread", "S-08": "spread", "S-11": "weekly", "S-12": "weekly", "S-13": "weekly"}
 
 SOURCES = {
     "SOP-1": {"title": "SOP: New client quotes", "kind": "SOP", "lines": [
@@ -80,5 +85,14 @@ SOURCES = {
         "Joy: Most swaps are simple, both cleaners know the site. The rule is they must be inducted for that site.",
         "Joy: Supply orders are about 12 a month and take 30 minutes in the portal because it has no bulk upload.",
         "Joy: Stock counts are on paper because the sites have no tablets.",
+    ]},
+    "HRS-1": {"title": "Sheet: Hours each role has for this work", "kind": "Sheet", "lines": [
+        "Coordinator: 64 hours.",
+        "Operations Director: 6 hours.",
+        "Finance, Ben: 46 hours.",
+        "Scheduler, Joy: 42 hours.",
+        "Area supervisors, all three: 8 hours.",
+        "Site leads together: 24 hours.",
+        "Office: 10 hours.",
     ]},
 }

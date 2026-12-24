@@ -7,7 +7,7 @@ import math
 import os
 from pathlib import Path
 
-from . import audit
+from . import audit, planner
 from .data import PEOPLE, PICKS, SETTINGS, SOURCES
 
 MODEL = "claude-opus-5-5"
@@ -52,9 +52,25 @@ class Engagement:
         self.settings = json.loads(json.dumps(settings or SETTINGS))
         self.edits, self.log = {}, []
         self.published = None
+        self.scenario = None   # the limits of the adopted plan; None means the steps ranked by return
 
     def audit(self):
-        return audit.build(self.recorded, self.settings, self.edits)
+        a = audit.build(self.recorded, self.settings, self.edits)
+        if self.scenario is not None:   # solved again on every read, so an edit to a number changes the plan too
+            pins = {k: v for k, v in self.scenario.get("pins", {}).items() if k in {s["id"] for s in planner.candidates(a["steps"])}}
+            p = planner.plan(a["steps"], self.settings, {**self.scenario, "pins": pins})
+            a["roadmap"] = {"sprints": p["sprints"], "used": p["used"], "later": [r["step"] for r in p["left_out"]]}
+        return a
+
+    def adopt(self, scenario, who):
+        """Use the best plan for these limits as the roadmap, or None for the steps ranked by return."""
+        self._role(who, "consultant", "Only the consultant changes the plan.")
+        if scenario is not None:
+            steps = audit.build(self.recorded, self.settings, self.edits)["steps"]
+            if not planner.solve(steps, self.settings, planner.scenario(scenario, self.settings, steps))["feasible"]:
+                raise EngagementError("No plan fits those limits.")
+        self.scenario = scenario
+        self._done(who, "adopted a new plan" if scenario is not None else "went back to the steps ranked by return")
 
     def _role(self, who, role=None, refusal=""):
         if who not in PEOPLE:
@@ -88,6 +104,26 @@ class Engagement:
             raise EngagementError(f"Enter a positive number up to {hi}.")
         self._edit(sid, **{kind: {"value": value, "by": who}})
         self._done(who, f"set {kind} of {sid} to {value}" + (" (confirmed by the client)" if role == "client" else ""))
+
+    def set_range(self, sid, kind, lo, hi, who):
+        """How low and how high a number could believably be, when the person knows better than its source suggests."""
+        self._role(who)
+        if kind not in NUMBER_RANGE:
+            raise EngagementError("Only volume and minutes have a range.")
+        now, top = self._step(sid)[kind], NUMBER_RANGE[kind][1]
+        if not number(lo) or not number(hi) or not 0 < lo <= now <= hi <= top:
+            raise EngagementError(f"The range has to include {now}.")
+        self._edit(sid, range={**self.edits.get(sid, {}).get("range", {}), kind: [lo, hi]})
+        self._done(who, f"set the range of {kind} for {sid} to {lo}-{hi}")
+
+    def set_staff(self, role, hours, who):
+        self._role(who, "consultant", "Only the consultant changes the hours.")
+        if role not in self.settings["staff"]:
+            raise EngagementError(f"No role called {role}.")
+        if not number(hours) or not 1 <= hours <= 5000:
+            raise EngagementError("Use 1 to 5000 hours a month.")
+        self.settings["staff"][role] = hours
+        self._done(who, f"set {role} to {hours} hours a month")
 
     def confirm(self, sid, who):
         """The client confirms both numbers as they stand."""

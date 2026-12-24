@@ -7,8 +7,8 @@ import json
 import re
 from pathlib import Path
 
-from . import audit, evals, service
-from .data import CLIENT, PEOPLE, PICKS, SETTINGS, SOURCES, TOOLS
+from . import audit, evals, flow, planner, ranges, service
+from .data import ARRIVALS, CLIENT, PEOPLE, PICKS, SETTINGS, SOURCES, TOOLS
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -19,9 +19,15 @@ def checked():
     return [audit.check(s, raw) for s in raw]
 
 
+def engine():
+    """The constants web/engine.js shares with ranges.py, planner.py and flow.py."""
+    return {"spread": ranges.SPREAD, "rate": ranges.RATE, "draws": ranges.DRAWS, "seed": ranges.SEED, "scenario": planner.DEFAULT, "arrivals": ARRIVALS,
+            "days": flow.DAYS, "months": flow.MONTHS, "runs": flow.RUNS, "flow_seed": flow.SEED, "manual": flow.MANUAL}
+
+
 def payload():
     return {"client": CLIENT, "people": PEOPLE, "picks": PICKS, "settings": SETTINGS, "tools": TOOLS, "sources": SOURCES,
-            "workflows": audit.RECORDED["workflows"], "summary": audit.RECORDED["summary"], "checked": checked(),
+            "workflows": audit.RECORDED["workflows"], "summary": audit.RECORDED["summary"], "checked": checked(), "engine": engine(),
             "baseline": audit.build(), "evals": evals.run(), "service": service.svc_payload()}
 
 
@@ -33,7 +39,7 @@ def script_json(obj):
 
 def build(out=ROOT / "site" / "index.html"):
     parts = {"CSS": (WEB / "style.css").read_text(), "DATA": "window.WAYPOINT = " + script_json(payload()) + ";",
-             "SCORING": (WEB / "scoring.js").read_text(), "APP": (WEB / "app.js").read_text()}
+             "SCORING": (WEB / "scoring.js").read_text() + (WEB / "engine.js").read_text(), "APP": (WEB / "app.js").read_text()}
     # the page may run only the scripts it was built with, load nothing and send nothing
     hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(parts[k].encode()).digest()).decode() + "'" for k in ("DATA", "SCORING", "APP"))
     parts["CSP"] = f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"

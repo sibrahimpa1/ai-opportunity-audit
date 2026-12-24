@@ -16,6 +16,7 @@ URGENT = re.compile(r"\b(urgent|before 6am|out of hours|immediately)\b", re.I)
 DECISION = {"rule": 1.0, "extract": 0.7, "judgement": 0.0}
 INPUTS = {"structured": 1.0, "semi": 0.6, "unstructured": 0.4}
 WORD = re.compile(r"[a-z0-9%]+")
+HEDGE = re.compile(r"\b(about|around|roughly|maybe|approximately|or so)\b", re.I)
 NUM = re.compile(r"\d+(?:\.\d+)?")
 RISK_FLAGS = {"money": "moves or decides money", "sensitive": "touches sensitive data", "customer_facing": "goes to customers", "urgent": "is time-critical"}
 
@@ -106,7 +107,7 @@ def suggest_evidence(step):
 
 def check(step, all_steps):
     """Problems with a proposed step, and the corrected step."""
-    s = dict(step, problems=[], flags=list(step.get("flags", [])), confirmed={"volume": False, "minutes": False})
+    s = dict(step, problems=[], flags=list(step.get("flags", [])), confirmed={"volume": False, "minutes": False}, hedged={"volume": False, "minutes": False})
     ev = find(step.get("evidence"))
     s["source"] = ev
     if not ev:
@@ -120,6 +121,7 @@ def check(step, all_steps):
         hit = find(ref)
         if hit and str(step[kind]) in NUM.findall(ref["quote"]):
             s["confirmed"][kind] = True
+            s["hedged"][kind] = bool(HEDGE.search(ref["quote"]))
             s[kind + "_source"] = hit
             texts.append(SOURCES[hit["source"]]["lines"][hit["line"]])
         else:
@@ -264,6 +266,8 @@ def build(recorded=RECORDED, settings=SETTINGS, edits=None):
                 who = PEOPLE.get(e[k]["by"], MEASURED)
                 if who["role"] not in ("client", "system"):
                     s["problems"].append({"level": "assumption", "text": f"{s[k]} {unit}: {who['name']}'s estimate, shown as an assumption in the report."})
+        if e.get("range"):
+            s["range"] = e["range"]
         if e.get("override"):
             s["override"] = (e["override"]["pick"], e["override"]["why"])
         if s.get("duplicate_of") or e.get("exclude"):

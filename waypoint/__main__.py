@@ -1,4 +1,6 @@
-"""python -m waypoint demo | service | eval | site | token USER [HOURS]"""
+"""python -m waypoint demo | plan [LIMIT=VALUE ...] | service | eval | site | token USER [HOURS]
+
+plan limits: budget=20000 sprint_days=12 max_risk=low|medium|high team_limit=2 stance=expected|cautious horizon=12|24|36"""
 import json
 import os
 import sys
@@ -33,10 +35,50 @@ def demo():
     return 0 if r["ok"] else 1
 
 
+def plan(args):
+    from . import flow, planner, ranges
+    from .service import published_engagement
+    given = {}
+    for a in args:
+        k, _, v = a.partition("=")
+        given[k] = float(v) if v.replace(".", "", 1).isdigit() and "." in v else int(v) if v.isdigit() else v
+    e = published_engagement()
+    steps, name = e.audit()["steps"], {}
+    name = {s["id"]: s["name"] for s in steps}
+    try:
+        p = planner.plan(steps, e.settings, given)
+    except planner.BadScenario as err:
+        print(err)
+        return 2
+    if not p["feasible"]:
+        print("No plan fits those limits.")
+        return 1
+    st, h = {**e.settings, "sprint_days": p["scenario"]["sprint_days"]}, p["scenario"]["horizon"]
+    for k, sp in enumerate(p["sprints"]):
+        print(f"Days {k * 30 + 1}-{k * 30 + 30}: " + ("; ".join(f"{i} {name[i]}" for i in sp) or "nothing"))
+    r = ranges.simulate(steps, p["sprints"], st, h)
+    print(f"\nBuild ${p['cost']:,}. Returns ${p['net']:,} net over {h} months; 8 in 10 runs land between ${r['p10']:,} and ${r['p90']:,}.")
+    print("\nLeft out:")
+    for o in p["left_out"]:
+        why = {"return": f"doesn't pay back in {h} months", "risk": "over the risk limit", "out": "kept out", "fit": "doesn't fit the limits", "room": f"adding it costs ${o['loss'] or 0:,} elsewhere"}[o["why"]]
+        print(f"  {o['step']} {name[o['step']]}: {why}")
+    print("\nNumbers that could change the plan:")
+    for x in ranges.sensitivity(steps, p["sprints"], st, h):
+        if x["flips"]:
+            print(f"  {', '.join(x['steps'])} {x['kind']}: {x['value']} now, breaks even at {x['breakeven']}, could be {x['lo']:.0f} to {x['hi']:.0f}")
+    print("\nBusiest role:")
+    for label, x in zip(("today", "after day 30", "after day 60", "after day 90"), flow.stages(steps, st, p["sprints"])):
+        top = next(r for r in x["roles"] if r["role"] == x["bottleneck"])
+        print(f"  {label}: {top['role']}, {top['use']}% of {top['hours']} hours")
+    return 0
+
+
 def main(argv):
     cmd = argv[0] if argv else "demo"
     if cmd == "demo":
         return demo()
+    if cmd == "plan":
+        return plan(argv[1:])
     if cmd == "service":
         from .service import demo_run
         svc = demo_run()

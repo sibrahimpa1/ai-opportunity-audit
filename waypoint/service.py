@@ -20,7 +20,7 @@ import math
 import re
 import time
 
-from . import audit
+from . import audit, export, flow, planner, ranges
 from .data import PICKS
 from .engagement import Engagement
 from .platform.adapters import Mock
@@ -82,6 +82,10 @@ SETTING_RULES = {
     "weeks_to_confirm": (lambda v: number(v) and v == int(v) and 1 <= v <= 8, "Use 1 to 8 weeks."),
     "report_to": (lambda v: isinstance(v, str) and bool(EMAIL.fullmatch(v)), "Enter one email address."),
 }
+
+
+def days(sprint):
+    return "later" if sprint > 3 else f"days {30 * sprint - 29}-{30 * sprint}"
 
 
 def plain(rec):
@@ -295,23 +299,82 @@ class Service:
         waiting = [r for r in self.s.list("replans") if r["_status"] in ("proposed", "sent")]
         if waiting and waiting[-1]["to"]["sprints"] == new["sprints"]:
             return
-        for r in waiting:   # newer numbers replace a proposal nobody has approved
-            self.s.put("replans", r["id"], plain(r), status="superseded")
-            self.audit.record("measure", "replan.superseded", r["id"], {})
         if cur["sprints"][1:] == new["sprints"][1:]:
+            for r in waiting:
+                self._supersede(r)
             return
-        pid = f"RP-{len(self.s.list('replans')) + 1}"
         moves = []
         for k in (1, 2):
             for sid in new["sprints"][k]:
                 was = next((i for i, sp in enumerate(cur["sprints"]) if sid in sp), 3)
                 if was != k:
                     moves.append({"step": sid, "from": was + 1, "to": k + 1})
+        self._propose("measure", wk, cur, new, moves)
+
+    def _supersede(self, r):
+        """Newer numbers or a newer plan replace a proposal nobody has approved."""
+        self.s.put("replans", r["id"], plain(r), status="superseded", expect_version=r["_version"])
+        self.audit.record("measure", "replan.superseded", r["id"], {})
+
+    def _propose(self, who, wk, cur, new, moves, **extra):
+        for r in self.s.list("replans"):
+            if r["_status"] in ("proposed", "sent"):
+                self._supersede(r)
+        pid = f"RP-{len(self.s.list('replans')) + 1}"
         steps = self.plan()["steps"]
         self.s.put("replans", pid, {"id": pid, "week": wk, "from": cur, "to": new, "moves": moves,
                                     "because": [{"step": sid, "volume": m["volume"], "value": audit.steps_by(steps, sid)["score"]["value"]} for sid, m in self.measured.items()],
-                                    "sent_by": None, "approved_by": None}, status="proposed")
-        self.audit.record("measure", "replan.proposed", pid, {"moves": moves})
+                                    "sent_by": None, "approved_by": None, **extra}, status="proposed")
+        self.audit.record(who, "replan.proposed", pid, {"moves": moves}, USERS.get(who, {}).get("role"))
+        return pid
+
+    # ---------------------------------------------------------------- scenarios on the measured numbers
+    def _rescope(self, given):
+        """A scenario for what is still to come: shipped steps stay where they are, past sprints are closed."""
+        given = given or {}
+        if not isinstance(given, dict) or set(given) & {"from"} or not isinstance(given.get("pins", {}), dict):
+            raise planner.BadScenario("Unknown scenario field.")
+        live = {r["step"]: r["sprint"] - 1 for r in self.s.list("live")}
+        steps = self.plan()["steps"]
+        ids = {s["id"] for s in planner.candidates(steps)}
+        now = min(2, max(0, int((self.s.clock() - T0) // (30 * 86400))))
+        fixed = {sid: k for sid, k in live.items() if sid in ids}
+        if any(sid in given.get("pins", {}) and given["pins"][sid] != k for sid, k in fixed.items()):
+            raise planner.BadScenario("A step that has shipped can't be moved.")
+        early = [sid for sid, k in given.get("pins", {}).items() if k in (0, 1, 2) and not isinstance(k, bool) and k < now and sid not in fixed]
+        if early:
+            raise planner.BadScenario(f"{early[0]} can't be planned in a sprint that is over.")
+        return steps, {**given, "from": now, "pins": {**given.get("pins", {}), **fixed}}
+
+    def explore(self, user, given):
+        """The best plan for a scenario, how sure it is, which numbers matter and where work will queue."""
+        self._require(user, "read")
+        steps, given = self._rescope(given)
+        p = planner.plan(steps, self.e.settings, given)
+        st, h = {**self.e.settings, "sprint_days": p["scenario"]["sprint_days"]}, p["scenario"]["horizon"]
+        now = planner.evaluate(steps, self.current()["sprints"], st, p["scenario"])
+        return {"plan": p, "in_use": now, "risk": ranges.simulate(steps, p["sprints"], st, h), "sensitivity": ranges.sensitivity(steps, p["sprints"], st, h),
+                "stages": flow.stages(steps, st, p["sprints"])}
+
+    def propose_scenario(self, user, given):
+        """Turn a scenario into a re-plan. It still has to be sent by the consultant and approved by the client."""
+        self._require(user, "replan.send")
+        steps, given = self._rescope(given)
+        p = planner.plan(steps, self.e.settings, given)
+        if not p["feasible"]:
+            raise planner.BadScenario("No plan fits those limits.")
+        cur = self.current()
+        new = {"sprints": p["sprints"], "used": p["used"], "later": [r["step"] for r in p["left_out"]]}
+        if [set(x) for x in cur["sprints"]] == [set(x) for x in new["sprints"]]:
+            raise planner.BadScenario("That is the plan already in use.")
+        was, to = ({sid: k + 1 for k, sp in enumerate(r["sprints"]) for sid in sp} for r in (cur, new))
+        moves = [{"step": sid, "from": was.get(sid, 4), "to": to.get(sid, 4)} for sid in sorted(set(was) | set(to)) if was.get(sid, 4) != to.get(sid, 4)]
+        with self.s.tx():
+            pid = self._propose(user, monday(self.s.clock()), cur, new, moves, scenario=p["scenario"], net=p["net"])
+        return self.s.get("replans", pid)
+
+    def csv(self):
+        return export.opportunities(self.plan()["steps"], self.current()["sprints"])
 
     def _open_replan(self, user, perm, pid, needs):
         r = self.s.get("replans", pid)
@@ -330,7 +393,7 @@ class Service:
         with self.s.tx():
             self.s.put("replans", pid, out, status="sent", expect_version=r["_version"])
             self.audit.record(user, "replan.sent", pid, {}, USERS[user]["role"])
-            self.jobs.enqueue("notify", {"subject": f"Re-plan {pid} for your approval", "text": "; ".join(f"{m['step']}: days {30 * m['from'] - 29}-{30 * m['from']} to {30 * m['to'] - 29}-{30 * m['to']}" for m in r["moves"])},
+            self.jobs.enqueue("notify", {"subject": f"Re-plan {pid} for your approval", "text": "; ".join(f"{m['step']}: {days(m['from'])} to {days(m['to'])}" for m in r["moves"])},
                               key=f"notify:replan:{pid}")
         return out
 
@@ -352,7 +415,8 @@ class Service:
             return {"version": done["version"], "duplicate": True}
         r, v = self.s.get("replans", p["replan"]), self.reports[-1]["version"] + 1
         self.adapters["Email"].call("send", to=self.s.setting("report_to"), subject=f"Halden roadmap, version {v}", key=f"report:{p['replan']}",
-                                    text="Measured volumes replace the estimates they disproved; the remaining sprints are re-ordered.")
+                                    text="The remaining sprints follow the plan you approved." if r.get("scenario") else
+                                    "Measured volumes replace the estimates they disproved; the remaining sprints are re-ordered.")
         with self.s.tx():
             self.s.put("reports", f"v{v}", {"version": v, "at": fmt(self.s.clock()), "roadmap": r["to"], "replan": p["replan"],
                                             "why": f"re-plan {p['replan']} approved by {USERS[r['approved_by']]['name']}"})
