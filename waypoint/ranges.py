@@ -147,7 +147,7 @@ def sensitivity(steps, sprints, settings, horizon=12):
         in_plan = any(i in at for i in ids)
         low, high = min(a, b), max(a, b)
         flips = low < 0 < high if kind in ("volume", "minutes") else False
-        rows.append({"key": key, "kind": kind, "steps": ids, "lo": lo, "value": value, "hi": hi, "basis": basis_, "low": round(low), "high": round(high),
+        rows.append({"key": key, "kind": kind, "steps": ids, "lo": lo, "value": value, "hi": hi, "basis": basis_, "low": round(low), "mid": round(f(value)), "high": round(high),
                      "swing": round(high - low) if in_plan else max(0, round(high)), "breakeven": breakeven, "flips": flips, "in_plan": in_plan})
 
     for a in assumptions(cand):

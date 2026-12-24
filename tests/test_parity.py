@@ -42,6 +42,7 @@ def planning():
     odd = dict(SETTINGS, loaded_rate=41.5, day_rate=715.25, sprint_days=11, staff=dict(SETTINGS["staff"], Finance=31, Coordinator=52))
     out.append({"edits": dict(SETTLED, **{"S-09": {"range": {"volume": [90, 400]}}, "S-06": {"range": {"minutes": [2, 6]}}, "S-01": {"exclude": True}}), "settings": odd, "plan": {"horizon": 24, "budget": 19000}})
     out.append({"edits": {"S-07": {"volume": {"value": 141, "by": "alex"}}, "S-04": {"volume": {"value": 70, "by": "alex"}}}, "settings": odd, "plan": {"stance": "cautious"}})
+    out.append({"edits": {"S-07": {"volume": {"value": 141, "by": "measured"}}, "S-11": {"volume": {"value": 50, "by": "measured"}}}, "settings": SETTINGS, "plan": {}})
     return out
 
 

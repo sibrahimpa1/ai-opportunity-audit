@@ -4,32 +4,17 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="/*CSP*/">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Waypoint · AI opportunity audit</title>
-<meta name="description" content="An AI opportunity audit you can defend: Claude maps the client's workflows from SOPs and interviews; code checks every claim against the sources, scores each step, picks build or buy and plans a 90-day roadmap.">
+<title>Waypoint: AI opportunity audit</title>
+<meta name="description" content="Map a client's workflows from their own documents, plan what to automate within a budget, and measure what it saved.">
 <style>/*CSS*/</style>
 </head>
 <body>
-<div id="banner">Demo on synthetic data: Halden Facilities is a made-up cleaning company. The workflow map is a recorded Claude output, replayed. <a href="https://github.com/sibrahimpa1/ai-opportunity-audit">Source on GitHub</a></div>
-<header id="top">
-  <a class="logo" href="#map"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="5" cy="20" r="3.2" fill="#2f5bea"/><circle cx="13" cy="9" r="3.2" fill="#7c3aed"/><circle cx="21" cy="15" r="3.2" fill="#d97706"/><path d="M5 20 L13 9 L21 15" stroke="#0f1b3d" stroke-width="1.6" fill="none" stroke-dasharray="2 2"/></svg><span>Waypoint</span></a>
-  <div class="eng"><b id="client"></b><span>AI opportunity audit</span></div>
-  <nav id="nav">
-    <a href="#map" data-v="map">Process map</a>
-    <a href="#matrix" data-v="matrix">Opportunities</a>
-    <a href="#roadmap" data-v="roadmap">Roadmap</a>
-    <a href="#report" data-v="report">Report</a>
-    <a href="#sources" data-v="sources">Sources</a>
-    <a href="#settings" data-v="settings">Rubric</a>
-    <a href="#evals" data-v="evals">Evals</a>
-    <a href="#delivery" data-v="delivery">Delivery</a>
-    <a href="#admin" data-v="admin">Admin</a>
-  </nav>
-  <div class="who" id="who"></div>
-</header>
-<div id="status"></div>
-<main id="view"></main>
-<aside id="drawer" aria-live="polite"></aside>
-<div id="toast" role="status"></div>
+<a class="skip" href="#view" id="skip">Skip to content</a>
+<header id="top"></header>
+<main id="view" tabindex="-1"></main>
+<aside id="drawer" role="dialog" aria-label="Step" hidden></aside>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>Waypoint needs JavaScript.</noscript>
 <script>/*DATA*/</script>
 <script>/*SCORING*/</script>
 <script>/*APP*/</script>

@@ -171,6 +171,19 @@ def test_an_adopted_plan_drives_the_roadmap_and_follows_edits():
     assert e.audit()["roadmap"] == ranked
 
 
+def test_asking_the_client_for_a_number():
+    e = published_engagement()
+    with pytest.raises(EngagementError):
+        e.ask("S-07", "volume", "rita")
+    e.ask("S-07", "volume", "alex")
+    e.ask("S-07", "minutes", "alex")
+    assert e.published                       # a question doesn't withdraw the report
+    e.set_number("S-07", "volume", 140, "rita")
+    assert e.asked == {("S-07", "minutes")} and not e.published
+    e.confirm("S-07", "rita")
+    assert e.asked == set()
+
+
 def test_ranges_and_hours_are_checked():
     e = Engagement()
     for call in (lambda: e.set_range("S-03", "volume", 90, 200, "alex"), lambda: e.set_range("S-03", "volume", 0, 200, "alex"), lambda: e.set_range("S-03", "fit", 1, 2, "alex"),

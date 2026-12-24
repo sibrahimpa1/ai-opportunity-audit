@@ -51,6 +51,7 @@ class Engagement:
             raise EngagementError("The workflow map can't be used: " + "; ".join(bad[:5]))
         self.settings = json.loads(json.dumps(settings or SETTINGS))
         self.edits, self.log = {}, []
+        self.asked = set()     # numbers the consultant asked the client to check
         self.published = None
         self.scenario = None   # the limits of the adopted plan; None means the steps ranked by return
 
@@ -103,7 +104,18 @@ class Engagement:
         if not number(value) or not lo < value <= hi:
             raise EngagementError(f"Enter a positive number up to {hi}.")
         self._edit(sid, **{kind: {"value": value, "by": who}})
+        if role == "client":
+            self.asked.discard((sid, kind))
         self._done(who, f"set {kind} of {sid} to {value}" + (" (confirmed by the client)" if role == "client" else ""))
+
+    def ask(self, sid, kind, who):
+        """Ask the client to check a number the plan depends on. It doesn't hold the report back."""
+        self._role(who, "consultant", "Only the consultant asks the client for a number.")
+        if kind not in NUMBER_RANGE:
+            raise EngagementError("Only volume and minutes can be checked.")
+        self._step(sid)
+        self.asked.add((sid, kind))
+        self.log.append({"who": who, "what": f"asked the client to check {kind} of {sid}"})
 
     def set_range(self, sid, kind, lo, hi, who):
         """How low and how high a number could believably be, when the person knows better than its source suggests."""
@@ -130,6 +142,7 @@ class Engagement:
         self._role(who, "client", "Only the client can confirm their own numbers.")
         s = self._step(sid)
         self._edit(sid, **{k: {"value": s[k], "by": who} for k in ("volume", "minutes")})
+        self.asked -= {(sid, "volume"), (sid, "minutes")}
         self._done(who, f"confirmed the numbers for {sid}")
 
     def use_source(self, sid, source, line, who):

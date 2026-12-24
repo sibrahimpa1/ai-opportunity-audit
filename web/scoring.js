@@ -88,7 +88,7 @@ var WaypointScoring = (function () {
         s[k] = e[k].value; s.confirmed[k] = e[k].by;
         var unit = k === "volume" ? "a month" : "minutes";
         s.problems = s.problems.filter(function (p) { return !(p.text.indexOf("The " + k + " quote") === 0 || p.text.indexOf(orig[k] + " " + unit) === 0); });
-        if (PEOPLE[e[k].by].role !== "client") s.problems.push({ level: "assumption", text: s[k] + " " + unit + ": " + PEOPLE[e[k].by].name + "'s estimate, shown as an assumption in the report." });
+        if (PEOPLE[e[k].by] && PEOPLE[e[k].by].role !== "client") s.problems.push({ level: "assumption", text: s[k] + " " + unit + ": " + PEOPLE[e[k].by].name + "'s estimate, shown as an assumption in the report." });
       });
       if (e.range) s.range = e.range;
       if (e.override) s.override = [e.override.pick, e.override.why];

@@ -172,7 +172,7 @@ class Service:
         s = self.step(sid, self.published())
         c = s["confirmed"]["volume"]
         if c is True:
-            return f"quoted in {s['source']['source']}" if s.get("source") else "quoted in the sources"
+            return f"quoted in {s['volume_source']['source']}"
         return {"rita": "confirmed by Rita Ames, the client", "alex": "Alex Morgan's assumption"}.get(c, str(c))
 
     # ---------------------------------------------------------------- shipping

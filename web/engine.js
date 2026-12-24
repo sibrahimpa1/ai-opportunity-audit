@@ -105,7 +105,7 @@ var WaypointEngine = (function () {
     var by = byId(steps), at = placedAt(sprints), rows = [];
     function row(key, kind, ids, lo, value, hi, bs, f, even) {
       var a = f(lo), b = f(hi), inPlan = ids.some(function (i) { return has(at, i); }), low = Math.min(a, b), high = Math.max(a, b);
-      rows.push({ key: key, kind: kind, steps: ids, lo: lo, value: value, hi: hi, basis: bs, low: round(low), high: round(high),
+      rows.push({ key: key, kind: kind, steps: ids, lo: lo, value: value, hi: hi, basis: bs, low: round(low), mid: round(f(value)), high: round(high),
                   swing: inPlan ? round(high - low) : Math.max(0, round(high)), breakeven: even === undefined ? null : even,
                   flips: kind === "volume" || kind === "minutes" ? low < 0 && high > 0 : false, in_plan: inPlan });
     }
