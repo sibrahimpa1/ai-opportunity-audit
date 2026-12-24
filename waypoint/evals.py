@@ -1,4 +1,4 @@
-"""Mistakes planted in the recorded model output, and the check that must catch each one.
+"""Mistakes planted in the sample model output, and the check that must catch each one.
 The run fails if one gets through, if a correct step is blocked, or a guardrail breaks."""
 from . import audit
 from .engagement import Engagement, EngagementError

@@ -2,7 +2,7 @@
 
 An AI opportunity audit for a services business. It turns SOPs and interview notes into a process map, checks every number against its source, and plans which steps to automate in the next 90 days.
 
-**[Live demo](https://sibrahimpa1.github.io/ai-opportunity-audit/)**. The company, the people and the documents are made up, and the workflow map is a recorded model answer.
+**[Live demo](https://sibrahimpa1.github.io/ai-opportunity-audit/)**. The company, the people and the documents are made up, and the workflow map is sample output, not a live model answer.
 
 ![The process map with one step open: its figures, ranges and the source quote](docs/screenshots/map.png)
 

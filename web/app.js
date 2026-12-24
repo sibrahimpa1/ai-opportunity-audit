@@ -117,7 +117,7 @@
       <span class="cl">${D.client.name}</span>
       <nav aria-label="Main">${VIEWS.map(([v, t]) => h`<a href="#${v}" ${U.view === v && new Raw('aria-current="page"')}>${t}</a>`)}</nav>
       <div class="tools"><button class="link" data-a="undo" data-f="undo" ${!undo.length && new Raw("hidden")}>Undo</button>
-        <details class="demo" ${open && new Raw("open")}><summary>Demo data</summary><div><span>${D.client.name} is a made-up company. The workflow map is a recorded model answer.</span><a href="https://github.com/sibrahimpa1/ai-opportunity-audit">Source on GitHub</a><button class="link" data-a="reset">Start over</button></div></details>
+        <details class="demo" ${open && new Raw("open")}><summary>Demo data</summary><div><span>${D.client.name} is a made-up company. The workflow map is sample output, not a live model answer.</span><a href="https://github.com/sibrahimpa1/ai-opportunity-audit">Source on GitHub</a><button class="link" data-a="reset">Start over</button></div></details>
         <label class="vh" for="as">View as</label><select id="as" data-c="user" data-f="user">${Object.keys(D.people).map((u) => h`<option value="${u}" ${S.user === u && new Raw("selected")}>${D.people[u].name}, ${D.people[u].role}</option>`)}</select></div>`);
   }
 
