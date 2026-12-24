@@ -17,6 +17,7 @@ def opportunities(steps, sprints):
     at = {sid: k + 1 for k, sp in enumerate(sprints) for sid in sp}
     blocked = {s["id"] for s in steps if any(p["level"] == "block" for p in s["problems"])}
     out = io.StringIO()
+    out.write("\ufeff")   # without it a spreadsheet reads accents as two wrong letters
     w = csv.writer(out, lineterminator="\r\n")
     w.writerow(COLUMNS)
     for s in steps:

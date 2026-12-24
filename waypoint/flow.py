@@ -8,6 +8,7 @@ from .data import ARRIVALS, PICKS
 from .ranges import Rng
 
 DAYS, MONTHS, RUNS, SEED = 21, 4, 6, 71207
+CASES = 4000                # at most this many cases a stream; above it one case stands for several
 MONTH = DAYS * 480          # working minutes in a month
 MANUAL = 160                # hours a month for a role nobody gave hours for
 
@@ -57,7 +58,8 @@ def run(steps, settings, built=()):
     for r in range(RUNS):
         rng, heap, seq, free, cases = Rng(SEED + r), [], 0, {n: 0.0 for n in lanes}, []
         for st in S:
-            n = max(1, round(st["cases"] * MONTHS))
+            real = max(1, round(st["cases"] * MONTHS))
+            n = min(real, CASES)
             for i in range(n):
                 u = rng()
                 if st["batch"] == "monthly":
@@ -66,7 +68,7 @@ def run(steps, settings, built=()):
                     t = float(int(u * MONTHS * 4) * MONTH / 4)
                 else:
                     t = (i + u) * MONTHS * MONTH / n
-                c = {"st": st, "t": t, "left": {}, "end": t, "todo": 0, "steps": {}, "month": int(t / MONTH)}
+                c = {"st": st, "stands": real / n, "t": t, "left": {}, "end": t, "todo": 0, "steps": {}, "month": int(t / MONTH)}
                 for s in st["steps"]:
                     here, person, size = rng() < s["volume"] / st["cases"], rng(), 0.5 + rng()
                     if here:
@@ -89,7 +91,7 @@ def run(steps, settings, built=()):
             if person < part:
                 lane = s["lane"]
                 start = max(t, free[lane])
-                end = free[lane] = start + s["minutes"] * mins * size * (MONTH / 60) / hours[lane]
+                end = free[lane] = start + s["minutes"] * mins * size * (MONTH / 60) / hours[lane] * c["stands"]
                 if counted:
                     waits[sid].append(start - t)
                     lane_waits[lane].append(start - t)

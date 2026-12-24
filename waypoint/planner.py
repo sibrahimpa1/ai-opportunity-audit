@@ -4,7 +4,7 @@ answer is the best plan under those limits, and what was left out says why. When
 built, the earlier one ships in an earlier sprint. web/engine.js gives the same answers."""
 import math
 
-from .data import PICKS
+from .data import PICKS, number
 from .ranges import span
 
 LEVEL = {"low": 0, "medium": 1, "high": 2}
@@ -25,12 +25,12 @@ def scenario(given, settings, steps=None):
     s = {**DEFAULT, "sprint_days": settings["sprint_days"], **given}
 
     def num(v, lo, hi):
-        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and lo <= v <= hi
+        return number(v) and lo <= v <= hi
     if s["budget"] is not None and not num(s["budget"], 0, 10_000_000):
         raise BadScenario("Budget: a number from 0 to 10,000,000, or none.")
     if not num(s["sprint_days"], 1, 90):
         raise BadScenario("Build days: from 1 to 90 in a sprint.")
-    if s["max_risk"] not in LEVEL:
+    if not isinstance(s["max_risk"], str) or s["max_risk"] not in LEVEL:
         raise BadScenario("Risk: low, medium or high.")
     if s["team_limit"] is not None and (not num(s["team_limit"], 1, 9) or s["team_limit"] != int(s["team_limit"])):
         raise BadScenario("Changes for one team: from 1 to 9 in a sprint, or no limit.")

@@ -22,7 +22,7 @@ def checked():
 def engine():
     """The constants web/engine.js shares with ranges.py, planner.py and flow.py."""
     return {"spread": ranges.SPREAD, "rate": ranges.RATE, "draws": ranges.DRAWS, "seed": ranges.SEED, "scenario": planner.DEFAULT, "arrivals": ARRIVALS,
-            "days": flow.DAYS, "months": flow.MONTHS, "runs": flow.RUNS, "flow_seed": flow.SEED, "manual": flow.MANUAL}
+            "days": flow.DAYS, "months": flow.MONTHS, "runs": flow.RUNS, "cases": flow.CASES, "flow_seed": flow.SEED, "manual": flow.MANUAL}
 
 
 def payload():

@@ -36,10 +36,13 @@
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   function store() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* private window: the page still works */ } }
   function restore() {
-    try {
-      const got = JSON.parse(localStorage.getItem(KEY));
-      if (got && Object.keys(fresh()).every((k) => k in got) && D.people[got.user]) { S = got; recompute(); inUse(); draft(); }
-    } catch (e) { S = fresh(); }
+    try { load(localStorage.getItem(KEY)); } catch (e) { S = fresh(); recompute(); }
+  }
+  function load(text) {
+    const got = JSON.parse(text);
+    if (!got || !Object.keys(fresh()).every((k) => k in got) || !D.people[got.user]) return false;
+    S = got; recompute(); inUse(); draft();
+    return true;
   }
   function recompute() { memo.clear(); A = W.build(D.checked, S.edits, S.settings); }
   const once = (key, f) => { if (!memo.has(key)) memo.set(key, f()); return memo.get(key); };
@@ -47,9 +50,14 @@
   const person = (u) => D.people[u] ? D.people[u].name.split(" ")[0] : V.users[u] ? V.users[u].name : "Service";
   const client = () => D.people[S.user].role === "client";
 
-  function commit(what, change, opts) {
-    undo.push(JSON.stringify(S));
+  const DECIDED = ["edits", "settings", "adopted", "published", "asked"];   // undo brings these back; limits, kept plans and the log stay
+  function remember(what, keys) {
+    undo.push({ who: S.user, what, was: JSON.stringify(Object.fromEntries(keys.map((k) => [k, S[k]]))) });
     if (undo.length > 50) undo.shift();
+  }
+  const mayUndo = () => undo.length > 0 && undo[undo.length - 1].who === S.user;
+  function commit(what, change, opts) {
+    remember(what, DECIDED);
     change();
     const o = opts || {}, withdrawn = S.published && !o.keeps;
     if (withdrawn) S.published = null;
@@ -59,8 +67,10 @@
   }
   function goBack() {
     if (!undo.length) return;
-    const user = S.user;
-    S = JSON.parse(undo.pop()); S.user = user;
+    if (!mayUndo()) return toast(`Only ${person(undo[undo.length - 1].who)} can undo that`);
+    const u = undo.pop();
+    S = { ...S, ...JSON.parse(u.was) };
+    S.log.push({ who: S.user, what: "Undone: " + u.what });
     recompute(); store(); render(); toast("Undone");
   }
   let timer;
@@ -81,7 +91,8 @@
   const risk = (sprints, sc) => once("risk" + JSON.stringify([sprints, sc.horizon, sc.sprint_days]), () => E.simulate(A.steps, sprints, withDays(sc), sc.horizon));
   const sens = (sprints, sc) => once("sens" + JSON.stringify([sprints, sc.horizon]), () => E.sensitivity(A.steps, sprints, S.settings, sc.horizon));
   const stages = () => once("stages", () => E.stages(A.steps, S.settings, inUse().sprints));
-  const useSc = () => full(S.adopted || { horizon: full(S.sc).horizon });
+  const useSc = () => full(S.adopted || {});   // never the limits someone is trying out on the plan page
+  const fits = () => inUse().feasible !== false;
   const evaluated = (sprints, sc) => E.evaluate(A.steps, sprints, S.settings, sc);
   function sprintOf(id) { const k = inUse().sprints.findIndex((sp) => sp.includes(id)); return k < 0 ? null : k; }
 
@@ -113,7 +124,7 @@
     const open = $(".me[open]"), mine = queue().filter((q) => q.by === D.people[S.user].role).length, me = D.people[S.user];
     paint($("#top"), h`<a class="logo" href="#overview"><span class="mark">${ic("compass")}</span>Waypoint</a>
       <nav class="nav" aria-label="Main">${VIEWS.map(([v, t, i]) => h`<a href="#${v}" data-f="nav${v}" ${U.view === v && new Raw('aria-current="page"')}>${ic(i)}${t}${v === "overview" && mine > 0 && h`<span class="count" title="${plural(mine, "step")} to settle">${mine}</span>`}</a>`)}</nav>
-      <div class="tools"><button class="ib" data-a="undo" data-f="undo" aria-label="Undo" ${!undo.length && new Raw("hidden")}>${ic("undo-2")}</button><a class="ib" href="#settings" data-f="navset" aria-label="Settings" ${U.view === "settings" && new Raw('aria-current="page"')}>${ic("settings")}</a>
+      <div class="tools"><button class="ib" data-a="undo" data-f="undo" aria-label="Undo" ${!mayUndo() && new Raw("hidden")}>${ic("undo-2")}</button><a class="ib" href="#settings" data-f="navset" aria-label="Settings" ${U.view === "settings" && new Raw('aria-current="page"')}>${ic("settings")}</a>
         <details class="me" ${open && new Raw("open")}><summary data-f="me" aria-label="${me.name}, ${me.role}. Change person"><span class="avatar">${initials(me.name)}</span><span>${person(S.user)}</span>${ic("chevron-down")}</summary><div class="menu">${Object.keys(D.people).map((u) => h`<button data-a="as" data-v="${u}" data-f="as${u}" aria-pressed="${String(S.user === u)}"><span class="avatar">${initials(D.people[u].name)}</span><span>${D.people[u].name}<small>${D.people[u].title}</small></span></button>`)}<hr><button data-a="reset">${ic("rotate-ccw")}Start over</button></div></details></div>`);
     paint($("#foot"), h`${D.client.name} is made up and the process map is sample output. <a href="https://github.com/sibrahimpa1/ai-opportunity-audit">Source code</a>`);
   }
@@ -139,7 +150,7 @@
           <div class="bubwrap" id="bub"></div><div class="legend" style="margin-top:10px">${["workflow", "agent", "assist"].map((k) => h`<span>${tile(k, "s")}${SHORT[k]}</span>`)}<span class="end">Bubble size: hours a month</span></div>
           ${tray(live)}</section>
         <section class="card"><div class="card-head">${chip("gauge", "Team workload")}<div class="end legend"><span><i class="dot" style="--c:#c3d4f8"></i>Today</span><span><i class="dot"></i>Day 90</span></div></div><div class="load">${st[0].roles.map((x) => { const y = st[3].roles.find((z) => z.role === x.role); return h`<div data-tip="${x.role}|${num(x.load)} of ${num(x.hours)} hours today|${num(y.load)} hours at day 90"><div class="t"><span>${x.role}</span><span class="muted">${x.use}% to ${y.use}%</span></div><div class="dual"><i class="${x.use >= 95 ? "hot" : ""}" style="width:${Math.min(100, x.use)}%"></i><i style="width:${Math.min(100, y.use)}%"></i></div></div>`; })}</div></section></div>
-        <div class="grid"><section class="card hero"><span class="badge">Plan in use</span><p class="muted" style="margin-top:16px">Net return over ${sc.horizon} months</p><p class="big">${usd(e.net)}</p><p class="muted" style="margin:6px 0 18px">8 in 10 runs give ${k$(r.p10)} to ${k$(r.p90)}</p><a class="btn" href="#plan">Open the plan ${ic("arrow-right")}</a></section>
+        <div class="grid"><section class="card hero"><span class="badge">Plan in use</span>${!fits() ? h`<p class="big" style="margin-top:16px;font-size:24px">It no longer fits its limits</p><p class="muted" style="margin:6px 0 18px">A number or cost changed after it was chosen</p><a class="btn" href="#plan">Choose a new plan ${ic("arrow-right")}</a></section>` : h`<p class="muted" style="margin-top:16px">Net return over ${sc.horizon} months</p><p class="big">${usd(e.net)}</p><p class="muted" style="margin:6px 0 18px">8 in 10 runs give ${k$(r.p10)} to ${k$(r.p90)}</p><a class="btn" href="#plan">Open the plan ${ic("arrow-right")}</a></section>`}
           <section class="card flush"><div class="card-head">${chip("list-checks", "To settle")}<span class="muted small">${q.length || ""}</span></div>${inbox(q)}</section>${q.length < 3 && n > 0 && h`<section class="card flush"><div class="card-head">${chip("calendar-range", DAYS[use.sprints.findIndex((x) => x.length)])}</div><ul class="list">${use.sprints.find((x) => x.length).map((id) => h`<li class="cellx">${tile(step(id).score.pick)}<span><button class="link" data-step="${id}" data-f="nx${id}">${step(id).name}</button><span class="sub">${plural(step(id).score.days, "build day")}, ${k$(step(id).score.value)} a year</span></span></li>`)}</ul></section>`}</div></div>`);
     drawBubbles();
   }
@@ -256,7 +267,7 @@
       return h`<p class="bad">${num(s[k])}${unit} isn\u2019t in the sources</p>${mine && g && h`<p class="quote">${D.sources[g.source].lines[g.line]}</p><div class="acts"><button class="${cls}" data-a="number" data-id="${s.id}" data-k="${k}" data-v="${g.value}">Use ${num(g.value)}</button></div>`}`;
     }
     const row = mine && h`<div class="two-in">${["volume", "minutes"].map((k) => h`<label>${k === "volume" ? "Items a month" : "Minutes each"}<input type="number" min="0" step="any" data-c="number" data-id="${s.id}" data-k="${k}" data-f="q${s.id}${k}" value="${s[k]}"></label>`)}</div>`;
-    return h`${mine ? row : h`<p class="muted">${num(s.volume)} a month, ${num(s.minutes)} minutes each</p>`}${mine ? h`<div class="acts"><button class="${cls}" data-a="confirm" data-id="${s.id}">${ic("check")}Confirm</button></div>` : q.kind === "estimate" && !client() && h`<div class="acts"><button class="btn sm" data-a="assume" data-id="${s.id}">Use as my assumption</button></div>`}`;
+    return h`${mine ? row : h`<p class="muted">${num(s.volume)} a month, ${num(s.minutes)} minutes each</p>`}${mine ? h`<div class="acts"><button class="${cls}" data-a="confirm" data-id="${s.id}" data-f="ok${s.id}">${ic("check")}Confirm</button></div>` : q.kind === "estimate" && !client() && h`<div class="acts"><button class="btn sm" data-a="assume" data-id="${s.id}">Use as my assumption</button></div>`}`;
   }
   function inbox(q) {
     const mine = q.filter((x) => x.by === D.people[S.user].role), rest = q.filter((x) => !mine.includes(x)), other = client() ? "alex" : "rita";
@@ -417,7 +428,7 @@
     const cell = (v) => { v = v === null || v === undefined ? "" : v; if (typeof v === "string" && /^[=+\-@\t\r]/.test(v)) v = "'" + v; return /[",\r\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v; };
     const rows = [["Step", "Name", "Team", "Recommendation", "Risk", "Hours a month", "Hours saved", "Value a year", "Build days", "Build cost", "Running cost a year", "Payback months", "Sprint", "Reason"]];
     A.steps.filter((s) => !s.excluded).forEach((s) => { const c = s.score, k = sprintOf(s.id); rows.push([s.id, s.name, s.lane, D.picks[c.pick].label, c.risk, c.hours, c.saved, c.value, c.days, c.build, c.run, c.payback, k !== null ? k + 1 : s.problems.some((p) => p.level === "block") ? "Blocked" : c.pick === "leave" ? "Leave" : "Not planned", c.why]); });
-    save("opportunities.csv", "text/csv", rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n");
+    save("opportunities.csv", "text/csv", "\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n");
   }
   function save(name, type, text) {
     const a = document.createElement("a");
@@ -435,7 +446,7 @@
     const live = A.steps.filter((s) => !s.excluded), top = [...planned].sort((a, b) => b.score.value - a.score.value).slice(0, 5), people = live.filter((s) => s.score.pick === "assist"), leave = live.filter((s) => s.score.pick === "leave"), mx = Math.max(1, ...top.map((s) => s.score.value));
     const later = live.filter((s) => s.score.pick !== "leave" && !planned.includes(s)), months = e.value > e.run ? e.cost / (e.value - e.run) * 12 : null;
     const reasons = (list) => h`<div class="stack" style="gap:12px">${list.map((s) => h`<div class="well cellx">${tile(s.score.pick)}<div><b>${s.name}</b><span class="sub">${s.score.why.replace(/^A person must decide: (\w)/, (m, c) => c.toUpperCase())}</span></div></div>`)}</div>`;
-    paint($("#view"), h`<div class="noprint docw">${head(h`Report <span class="badge ${S.published ? "good" : ""}" style="vertical-align:middle;letter-spacing:0">${S.published ? "Published" : "Draft"}</span>`, null, h`${open.length > 0 && h`<a class="btn" href="#overview">${plural(open.length, "step")} to settle</a>`}<button class="btn" data-a="print">${ic("printer")}Print</button>${!client() && !S.published && h`<button class="btn primary" data-a="publish" ${open.length > 0 && new Raw("disabled")}>${ic("send")}Publish to ${person("rita")}</button>`}`)}</div>
+    paint($("#view"), h`<div class="noprint docw">${head(h`Report <span class="badge ${S.published ? "good" : ""}" style="vertical-align:middle;letter-spacing:0">${S.published ? "Published" : "Draft"}</span>`, null, h`${!fits() && h`<a class="btn" href="#plan">The plan no longer fits</a>`}${open.length > 0 && h`<a class="btn" href="#overview">${plural(open.length, "step")} to settle</a>`}<button class="btn" data-a="print">${ic("printer")}Print</button>${!client() && !S.published && h`<button class="btn primary" data-a="publish" ${(open.length > 0 || !fits()) && new Raw("disabled")}>${ic("send")}Publish to ${person("rita")}</button>`}`)}</div>
       <article class="card doc"><div class="cover"><span>${D.client.name}</span><h1>Where to automate first</h1><p>${D.people.alex.name} for ${D.people.rita.name}</p>
         <dl class="facts"><div><dt>Hours back a month</dt><dd>${num(e.hours)}</dd></div><div><dt>Worth a year</dt><dd>${usd(e.value)}</dd></div><div><dt>Build cost</dt><dd>${usd(e.cost)}</dd></div><div><dt>Pays back in</dt><dd>${months ? num(months) + " months" : "never"}</dd></div></dl></div>
       <div class="body"><section><p class="lead">${D.summary}</p><p class="lead" style="margin-top:12px">Over ${sc.horizon} months the plan should return ${usd(r.p50)} after its costs. In 8 of 10 simulated outcomes it returns between ${usd(r.p10)} and ${usd(r.p90)}.</p></section>
@@ -538,6 +549,8 @@
     commit(`${step(id).name}: ${num(v)}${unit[k]}`, () => { edit(id, { [k]: { value: v, by: S.user } }); if (client()) delete S.asked[id + ":" + k]; });
   }
   function confirmStep(id) {
+    const wrong = $$("[aria-invalid]").find((x) => x.dataset.id === id);
+    if (wrong) { wrong.focus(); return toast("Correct the number first"); }
     const s = step(id);
     commit(`${client() ? "Confirmed" : "Assumed"}: ${s.name}`, () => { edit(id, { volume: { value: s.volume, by: S.user }, minutes: { value: s.minutes, by: S.user } }); if (client()) ["volume", "minutes"].forEach((k) => delete S.asked[id + ":" + k]); });
   }
@@ -545,7 +558,7 @@
   const redraft = () => { store(); planView(); };
   const act = {
     undo: goBack,
-    reset() { undo.push(JSON.stringify(S)); S = fresh(); recompute(); store(); select(null); render(); toast("Started over", true); },
+    reset() { const user = S.user; remember("Started over", Object.keys(fresh()).filter((k) => k !== "user")); S = fresh(); S.user = user; recompute(); store(); select(null); render(); toast("Started over", true); },
     close: () => select(null),
     mode(d) { U.mode = d.v; if (d.v === "load") U.step = null; history.replaceState(null, "", U.step ? "#step/" + U.step : "#map"); render(); },
     stage(d) { U.stage = +d.v; render(); },
@@ -571,7 +584,7 @@
     measured: consultant(() => { const F = V.flags.filter((f) => f.kind === "volume"); commit("Measured volumes used for " + F.map((f) => step(f.step).name).join(" and "), () => F.forEach((f) => edit(f.step, { volume: { value: f.measured, by: "measured" } }))); location.hash = "#plan"; }),
     sort(d) { U.sort = [d.v, U.sort[0] === d.v ? -U.sort[1] : ["name", "lane", "risk", "sprint", "payback"].includes(d.v) ? 1 : -1]; render(); },
     csv, print: () => window.print(),
-    publish: consultant(() => { if (!W.blockers(A.steps).length) commit("Published to " + person("rita"), () => { S.published = { by: S.user }; }, { keeps: true }); }),
+    publish: consultant(() => { if (!W.blockers(A.steps).length && fits()) commit("Published to " + person("rita"), () => { S.published = { by: S.user }; }, { keeps: true }); }),
   };
   const bad = (el, text) => { el.setAttribute("aria-invalid", "true"); toast(text); };
   const changed = {
@@ -589,15 +602,28 @@
     commit(`${s.name}: ${num(next[0])} to ${num(next[1])}${unit[k]}`, () => edit(id, { range: { ...((S.edits[id] || {}).range || {}), [k]: next } }));
   }
 
+  // A field changes just before the click that left it. Drawing the page then would take the button away
+  // from under the pointer, so the change waits for that click and runs first.
+  let pressing = false, waiting = null;
+  const flush = () => { const f = waiting; waiting = null; if (f) f(); };
+  document.addEventListener("pointerdown", () => { pressing = true; }, true);
+  ["pointerup", "pointercancel"].forEach((t) => document.addEventListener(t, () => { pressing = false; setTimeout(flush); }, true));
   document.addEventListener("click", (e) => {
     const demo = $(".me[open]");
     if (demo && !demo.contains(e.target)) demo.open = false;
     const t = e.target.closest("[data-a],[data-step]");
+    flush();
     if (!t || t.disabled) return;
     if (t.dataset.a) return act[t.dataset.a](t.dataset, t);
     select(U.step === t.dataset.step ? null : t.dataset.step, t.dataset.f);
   });
-  document.addEventListener("change", (e) => { const f = changed[e.target.dataset.c]; if (f) { e.target.removeAttribute("aria-invalid"); f(e.target, e.target.value === "" ? NaN : +e.target.value); } });
+  document.addEventListener("change", (e) => { const f = changed[e.target.dataset.c]; if (!f) return; const el = e.target, run = () => { el.removeAttribute("aria-invalid"); f(el, el.value === "" ? NaN : +el.value); }; if (pressing && el.tagName === "INPUT") waiting = run; else setTimeout(run); });   // after the focus has moved on, so it is kept
+  addEventListener("storage", (e) => {   // another tab of this page saved: go on from there, as the person this tab shows
+    if (e.key !== KEY || !e.newValue) return;
+    const user = S.user;
+    try { if (!load(e.newValue)) return; } catch (err) { return; }
+    S.user = user; undo = []; render();
+  });
   document.addEventListener("input", (e) => { if (e.target.id === "bud") budgetTo(+e.target.value); });
   document.addEventListener("submit", (e) => {
     e.preventDefault();

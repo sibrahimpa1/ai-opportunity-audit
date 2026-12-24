@@ -2,6 +2,8 @@
 140 staff across three offices. The sources are what a consultant collects in week one:
 SOPs, interview notes, a volume sheet and the tool list. No real people or companies."""
 
+import math
+
 CLIENT = {"name": "Halden Facilities", "what": "Commercial cleaning for offices and clinics", "staff": 140, "offices": 3}
 PEOPLE = {
     "alex": {"name": "Alex Morgan", "title": "AI consultant", "role": "consultant"},
@@ -96,3 +98,11 @@ SOURCES = {
         "Office: 10 hours.",
     ]},
 }
+
+
+def number(v):
+    """A real, finite number: not a bool, NaN, or a whole number too large to calculate with."""
+    try:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    except OverflowError:
+        return False

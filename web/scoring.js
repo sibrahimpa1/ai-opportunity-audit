@@ -24,7 +24,8 @@ var WaypointScoring = (function () {
     var apis = s.systems.map(function (t) { return TOOLS[t].api; });
     var sy = apis.every(Boolean) ? 1 : apis.some(Boolean) ? 0.5 : 0, v = s.volume;
     var vo = v >= 100 ? 1 : v >= 50 ? 0.7 : v >= 20 ? 0.4 : 0.1;
-    return pyRound(w.decision * d + w.inputs * i + w.systems * sy + w.volume * vo);
+    var got = w.decision * d + w.inputs * i + w.systems * sy + w.volume * vo, of = w.decision + w.inputs + w.systems + w.volume;
+    return of === 100 ? pyRound(got) : of ? pyRound(got * 100 / of) : 0;
   }
   function pick(s, st) {
     var hours = s.volume * s.minutes / 60, r = risk(s), apis = s.systems.map(function (t) { return TOOLS[t].api; });

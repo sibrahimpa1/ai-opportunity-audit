@@ -16,12 +16,11 @@ from __future__ import annotations
 import calendar
 import json
 import logging
-import math
 import re
 import time
 
 from . import audit, export, flow, planner, ranges
-from .data import PICKS
+from .data import PICKS, number
 from .engagement import Engagement
 from .platform.adapters import Mock
 from .platform.audit import Audit
@@ -71,10 +70,6 @@ def monday(ts):
     return week(ts - time.gmtime(ts).tm_wday * 86400)
 
 
-def number(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
 SETTING_RULES = {
     "measure_weekday": (lambda v: v in DAYS, "Use Mon, Tue, Wed, Thu, Fri, Sat or Sun."),
     "measure_hour": (lambda v: number(v) and v == int(v) and 0 <= v <= 23, "Use an hour from 0 to 23."),
@@ -86,6 +81,17 @@ SETTING_RULES = {
 
 def days(sprint):
     return "later" if sprint > 3 else f"days {30 * sprint - 29}-{30 * sprint}"
+
+
+def same(a, b):
+    """The same steps in the same sprints; the order inside a sprint means nothing."""
+    return [set(x) for x in a["sprints"]] == [set(x) for x in b["sprints"]]
+
+
+def moves(cur, new):
+    was, to = ({sid: k + 1 for k, sp in enumerate(r["sprints"]) for sid in sp} for r in (cur, new))
+    order = [sid for sp in new["sprints"] + cur["sprints"] for sid in sp]
+    return [{"step": sid, "from": was.get(sid, 4), "to": to.get(sid, 4)} for sid in dict.fromkeys(order) if was.get(sid, 4) != to.get(sid, 4)]
 
 
 def plain(rec):
@@ -132,7 +138,7 @@ class Service:
     @property
     def measured(self):
         """step id -> {"volume": n, "since": week}: volumes the client's systems confirmed."""
-        return {m["step"]: {"volume": m["volume"], "since": m["since"]} for m in self.s.list("measured")}
+        return {m["step"]: {"volume": m["volume"], "since": m["since"]} for m in self.s.list("measured") if m["_status"] != "cleared"}
 
     def current(self):
         """The roadmap in force: the latest approved re-plan, even while its report is still being sent."""
@@ -193,6 +199,9 @@ class Service:
                 job = self.jobs.get(old["job"]) if old.get("job") else None
                 if old["external_id"] == external_id and (old["_status"] == "live" or (job and job["status"] in ("queued", "retry", "running"))):
                     return {"id": old.get("job"), "status": old["_status"], "duplicate": True}
+            other = next((r for r in self.s.list("live") if r["external_id"] == external_id and r["step"] != sid), None)
+            if other:
+                raise ValueError(f"{external_id} is already counted for {other['step']} ({other['name']}). Its runs would be counted twice.")
             rec = {"step": sid, "name": s["name"], "pick": s["score"]["pick"], "platform": PLATFORM[s["score"]["pick"]],
                    "external_id": external_id, "shipped_by": user, "shipped_at": fmt(self.s.clock()), "sprint": sprint + 1, "check": n}
             job = self.jobs.enqueue("ship.verify", {"step": sid, "external_id": external_id}, key=f"verify:{sid}:{external_id}" + (f":{n}" if n > 1 else ""))
@@ -256,6 +265,8 @@ class Service:
         if row["exception_rate"] > 0.2:
             self._flag(p["step"], "exceptions", f"people still handle {row['exception_rate']:.0%} of items: {r.get('note') or 'see the run log'}",
                        p["week"], {"rate": row["exception_rate"]})
+        else:
+            self._unflag(p["step"], "exceptions")
         return row
 
     def _count(self, p):
@@ -285,31 +296,45 @@ class Service:
                     self._flag(sid, "volume", f"the report says {report} a month, {self.source_of(sid)}; {where} shows about {avg}", wk,
                                {"report": report, "measured": avg})
                     self._replan(wk)
+            elif in_a_row and sid in self.measured and all(abs(w["off"]) <= tol for w in recent):   # the report's number was right after all
+                self.s.put("measured", sid, {"step": sid, "volume": self.measured[sid]["volume"], "since": recent[-1]["week"]}, status="cleared")
+                self._unflag(sid, "volume")
+                self._replan(wk)
+
+    def _unflag(self, sid, kind):
+        f = self.s.get("flags", f"{sid}:{kind}")
+        if f and f["_status"] == "open":
+            self.s.put("flags", f["id"], plain(f), status="closed")
+            self.audit.record("measure", "flag.closed", sid, {"kind": kind})
 
     def _flag(self, sid, kind, text, wk, detail):
         fid = f"{sid}:{kind}"
-        if self.s.get("flags", fid):
+        old = self.s.get("flags", fid)
+        known = old and old["_status"] == "open"   # the same problem, with this week's numbers
+        self.s.put("flags", fid, {"id": fid, "step": sid, "kind": kind, "text": text, "week": old["week"] if known else wk, **detail}, status="open")
+        if known:
             return
-        self.s.put("flags", fid, {"id": fid, "step": sid, "kind": kind, "text": text, "week": wk, **detail}, status="open")
         self.audit.record("measure", "flag", sid, {"kind": kind, "why": text})
 
     # ---------------------------------------------------------------- re-plan and new report
     def _replan(self, wk):
-        cur, new = self.current(), self.plan()["roadmap"]
+        cur, new = self.current(), audit.roadmap(self.plan()["steps"], self.e.settings, self._shipped(), self._sprint())
         waiting = [r for r in self.s.list("replans") if r["_status"] in ("proposed", "sent")]
-        if waiting and waiting[-1]["to"]["sprints"] == new["sprints"]:
+        if waiting and same(waiting[-1]["to"], new):
             return
-        if cur["sprints"][1:] == new["sprints"][1:]:
+        if same(cur, new):
             for r in waiting:
                 self._supersede(r)
             return
-        moves = []
-        for k in (1, 2):
-            for sid in new["sprints"][k]:
-                was = next((i for i, sp in enumerate(cur["sprints"]) if sid in sp), 3)
-                if was != k:
-                    moves.append({"step": sid, "from": was + 1, "to": k + 1})
-        self._propose("measure", wk, cur, new, moves)
+        self._propose("measure", wk, cur, new, moves(cur, new))
+
+    def _shipped(self):
+        """step id -> the sprint it was built in. A re-plan can't move these."""
+        return {r["step"]: r["sprint"] - 1 for r in self.s.list("live")}
+
+    def _sprint(self):
+        """The sprint that is open now; the ones before it are over."""
+        return min(2, max(0, int((self.s.clock() - T0) // (30 * 86400))))
 
     def _supersede(self, r):
         """Newer numbers or a newer plan replace a proposal nobody has approved."""
@@ -334,10 +359,10 @@ class Service:
         given = given or {}
         if not isinstance(given, dict) or set(given) & {"from"} or not isinstance(given.get("pins", {}), dict):
             raise planner.BadScenario("Unknown scenario field.")
-        live = {r["step"]: r["sprint"] - 1 for r in self.s.list("live")}
+        live = self._shipped()
         steps = self.plan()["steps"]
         ids = {s["id"] for s in planner.candidates(steps)}
-        now = min(2, max(0, int((self.s.clock() - T0) // (30 * 86400))))
+        now = self._sprint()
         fixed = {sid: k for sid, k in live.items() if sid in ids}
         if any(sid in given.get("pins", {}) and given["pins"][sid] != k for sid, k in fixed.items()):
             raise planner.BadScenario("A step that has shipped can't be moved.")
@@ -365,12 +390,15 @@ class Service:
             raise planner.BadScenario("No plan fits those limits.")
         cur = self.current()
         new = {"sprints": p["sprints"], "used": p["used"], "later": [r["step"] for r in p["left_out"]]}
-        if [set(x) for x in cur["sprints"]] == [set(x) for x in new["sprints"]]:
+        for sid, k in self._shipped().items():   # live, but no longer worth building: it is still live
+            if not any(sid in sp for sp in new["sprints"]):
+                new["sprints"][k].append(sid)
+                new["used"][k] += self.step(sid)["score"]["days"]
+                new["later"] = [x for x in new["later"] if x != sid]
+        if same(cur, new):
             raise planner.BadScenario("That is the plan already in use.")
-        was, to = ({sid: k + 1 for k, sp in enumerate(r["sprints"]) for sid in sp} for r in (cur, new))
-        moves = [{"step": sid, "from": was.get(sid, 4), "to": to.get(sid, 4)} for sid in sorted(set(was) | set(to)) if was.get(sid, 4) != to.get(sid, 4)]
         with self.s.tx():
-            pid = self._propose(user, monday(self.s.clock()), cur, new, moves, scenario=p["scenario"], net=p["net"])
+            pid = self._propose(user, monday(self.s.clock()), cur, new, moves(cur, new), scenario=p["scenario"], net=p["net"])
         return self.s.get("replans", pid)
 
     def csv(self):
@@ -384,6 +412,10 @@ class Service:
             if perm == "replan.approve" and r["_status"] == "proposed":
                 self._refuse(user, perm, f"{pid} has not been sent by the consultant yet")
             raise Conflict(f"{pid} is already {r['_status']}")
+        for sid, k in self._shipped().items():
+            if sid not in r["to"]["sprints"][k]:
+                self._supersede(r)
+                raise Conflict(f"{sid} has gone live since {pid} was proposed, so {pid} no longer applies.")
         return r
 
     def send_replan(self, user, pid):
@@ -413,6 +445,9 @@ class Service:
         done = next((x for x in self.reports if x.get("replan") == p["replan"]), None)
         if done:
             return {"version": done["version"], "duplicate": True}
+        newer = [x["id"] for x in self.s.list("replans", status="approved") if int(x["id"].split("-")[1]) > int(p["replan"].split("-")[1])]
+        if newer:   # approved while this email was failing; that report is the one that counts
+            return {"replaced_by": newer[-1]}
         r, v = self.s.get("replans", p["replan"]), self.reports[-1]["version"] + 1
         self.adapters["Email"].call("send", to=self.s.setting("report_to"), subject=f"Halden roadmap, version {v}", key=f"report:{p['replan']}",
                                     text="The remaining sprints follow the plan you approved." if r.get("scenario") else
@@ -447,7 +482,7 @@ class Service:
     def benefits(self):
         rows = []
         for rec in self.s.list("live"):
-            ws = sorted((w for w in self.s.list("weeks") if w["step"] == rec["step"]), key=lambda w: w["week"])
+            ws = sorted((w for w in self.s.list("weeks", limit=-1) if w["step"] == rec["step"]), key=lambda w: w["week"])
             s = self.step(rec["step"], self.published())
             rows.append({"step": rec["step"], "name": rec["name"], "pick": rec["pick"], "status": rec["_status"], "shipped_at": rec["shipped_at"],
                          "external_id": rec["external_id"], "weeks": ws, "forecast_month": s["score"]["saved"],
@@ -537,7 +572,7 @@ def svc_payload(svc=None):
     return {
         "users": USERS, "now": fmt(svc.s.clock()), "benefits": svc.benefits(),
         "deviations": sorted(svc.s.list("deviations"), key=lambda d: d["step"]),
-        "flags": sorted(svc.s.list("flags"), key=lambda f: f["week"]), "replans": svc.s.list("replans"), "reports": svc.reports,
+        "flags": sorted(svc.s.list("flags", status="open"), key=lambda f: f["week"]), "replans": svc.s.list("replans"), "reports": svc.reports,
         "counts": svc.jobs.counts(), "kinds": {k: sum(1 for j in jobs if j["kind"] == k) for k in sorted({j["kind"] for j in jobs})},
         "jobs": [{"id": j["id"], "kind": j["kind"], "key": j["idempotency_key"], "status": j["status"], "attempts": j["attempts"],
                   "error": j["last_error"], "at": fmt(j["created_at"])} for j in jobs if j["attempts"] > 1 or j["kind"] in ("ship.verify", "report.issue", "notify")],

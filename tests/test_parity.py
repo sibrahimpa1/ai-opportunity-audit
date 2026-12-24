@@ -26,6 +26,9 @@ def scenarios():
                           "settings": dict(SETTINGS, loaded_rate=rate, sprint_days=days, min_hours=mh)})
     s.append({"edits": {"S-13": {"volume": {"value": 80, "by": "rita"}}, "S-04": {"volume": {"value": 70, "by": "alex"}}},
               "settings": dict(SETTINGS, weights={"decision": 40, "inputs": 20, "systems": 20, "volume": 20})})
+    s.append({"edits": {}, "settings": dict(SETTINGS, weights={"decision": 90, "inputs": 35, "systems": 5, "volume": 60})})
+    s.append({"edits": {}, "settings": dict(SETTINGS, weights={"decision": 0, "inputs": 0, "systems": 0, "volume": 0})})
+    s.append({"edits": {"S-09": {"volume": {"value": 30000, "by": "rita"}}, "S-01": {"volume": {"value": 1200, "by": "alex"}}}, "settings": SETTINGS, "plan": {}})
     return s + planning()
 
 

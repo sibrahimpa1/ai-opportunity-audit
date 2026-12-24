@@ -171,6 +171,8 @@ def make_app(svc, secret=None, dev=False, worker=None):
 
     @app.post("/api/errors/{job_id}/{what}")
     def error_action(job_id: int, what: str, who: str = Depends(caller)):
+        if job_id > 2 ** 63 - 1:   # larger than any id the database can hold
+            raise HTTPException(404, "Not found.")
         if what not in ("retry", "drop"):
             raise HTTPException(404, "Use retry or drop.")
         svc.error_action(who, job_id, what)

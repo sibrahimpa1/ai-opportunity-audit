@@ -15,9 +15,10 @@ SENSITIVE = re.compile(r"\b(sensitive|bank details|personal|medical)\b", re.I)
 URGENT = re.compile(r"\b(urgent|before 6am|out of hours|immediately)\b", re.I)
 DECISION = {"rule": 1.0, "extract": 0.7, "judgement": 0.0}
 INPUTS = {"structured": 1.0, "semi": 0.6, "unstructured": 0.4}
-WORD = re.compile(r"[a-z0-9%]+")
+WORD = re.compile(r"[^\W_]+(?:\.\d+)?%?")
 HEDGE = re.compile(r"\b(about|around|roughly|maybe|approximately|or so)\b", re.I)
-NUM = re.compile(r"\d+(?:\.\d+)?")
+NUM = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?![\d%])(?:\s*-?\s*(min|hour|hr|day|second|week)?)", re.I)
+THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 RISK_FLAGS = {"money": "moves or decides money", "sensitive": "touches sensitive data", "customer_facing": "goes to customers", "urgent": "is time-critical"}
 
 
@@ -48,9 +49,18 @@ def validate_map(recorded):
             v = s.get(k)
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 100000:   # also refuses NaN
                 bad.append(f"{sid}: {k} is not a positive number")
-        if any(d not in ids for d in s.get("after", [])):
+        if not isinstance(s.get("name"), str) or not s["name"].strip():
+            bad.append(f"{sid}: has no name")
+        if not isinstance(s.get("flags", []), list):
+            bad.append(f"{sid}: flags are not a list")
+        for k in ("evidence", "volume_quote", "minutes_quote"):
+            if s.get(k) is not None and not (isinstance(s[k], dict) and isinstance(s[k].get("source"), str) and isinstance(s[k].get("quote"), str)):
+                bad.append(f"{sid}: {k} is not a source and a quote")
+        if not isinstance(s.get("after", []), list):
+            bad.append(f"{sid}: after is not a list")
+        elif any(d not in ids for d in s.get("after", [])):
             bad.append(f"{sid}: comes after a step that doesn't exist")
-    after, settled = {s.get("id"): set(s.get("after", [])) & set(ids) for s in steps}, set()
+    after, settled = {s.get("id"): set(s.get("after") or []) & set(ids) for s in steps}, set()
     while True:
         ready = {i for i, d in after.items() if i not in settled and d <= settled}
         if not ready:
@@ -62,19 +72,29 @@ def validate_map(recorded):
 
 
 def norm(s):
-    return " ".join(WORD.findall(s.lower().replace("’", "'").replace("'", "")))
+    return " ".join(WORD.findall(THOUSANDS.sub("", s).lower().replace("’", "'").replace("'", "")))
+
+
+def numbers(text, kind):
+    """The numbers in a line that can be this kind: minutes are followed by "minutes", a volume is not a time."""
+    out = []
+    for whole, part, unit in NUM.findall(text):
+        if (unit.lower() == "min") if kind == "minutes" else not unit:
+            v = float(whole.replace(",", "") + part)
+            out.append(int(v) if v == int(v) else v)
+    return out
 
 
 def find(ref):
     """(source, line index) where the quote really appears, else None. Four words at least."""
-    if not ref or len(norm(ref.get("quote", "")).split()) < 4:
+    if not ref or len(norm(ref.get("quote") or "").split()) < 4:
         return None
     src = SOURCES.get(ref.get("source"))
     if not src:
         return None
     q = norm(ref["quote"])
     for i, line in enumerate(src["lines"]):
-        if q in norm(line):
+        if f" {q} " in f" {norm(line)} ":   # whole words: "5 orders" is not in "85 orders"
             return {"source": ref["source"], "line": i}
     return None
 
@@ -87,9 +107,9 @@ def suggest_number(step, kind):
             low = norm(line)
             if (kind == "volume" and ("a month" in line or "per month" in line)) or (kind == "minutes" and "minute" in line):
                 if words & set(low.split()) or any(w[:5] in low for w in words):
-                    nums = [float(n) for n in NUM.findall(line)]
+                    nums = numbers(line, kind)
                     if nums:
-                        return {"value": int(nums[0]) if nums[0] == int(nums[0]) else nums[0], "source": sid, "line": i}
+                        return {"value": nums[0], "source": sid, "line": i}
     return None
 
 
@@ -119,7 +139,7 @@ def check(step, all_steps):
     for kind in ("volume", "minutes"):
         ref = step.get(kind + "_quote")
         hit = find(ref)
-        if hit and str(step[kind]) in NUM.findall(ref["quote"]):
+        if hit and step[kind] in numbers(ref["quote"], kind):
             s["confirmed"][kind] = True
             s["hedged"][kind] = bool(HEDGE.search(ref["quote"]))
             s[kind + "_source"] = hit
@@ -167,7 +187,8 @@ def fit(step, w):
     sy = 1.0 if all(apis) else 0.5 if any(apis) else 0.0
     v = step["volume"]
     vo = 1.0 if v >= 100 else 0.7 if v >= 50 else 0.4 if v >= 20 else 0.1
-    return round(w["decision"] * d + w["inputs"] * i + w["systems"] * sy + w["volume"] * vo)
+    got, of = w["decision"] * d + w["inputs"] * i + w["systems"] * sy + w["volume"] * vo, w["decision"] + w["inputs"] + w["systems"] + w["volume"]
+    return round(got) if of == 100 else round(got * 100 / of) if of else 0
 
 
 def pick(step, settings):
@@ -205,10 +226,12 @@ def score(step, settings=SETTINGS):
             "priority": round(net * 100 / build) / 100 if build else 0}
 
 
-def roadmap(steps, settings=SETTINGS):
+def roadmap(steps, settings=SETTINGS, fixed=None, first=0):
     """Three 30-day sprints. Highest return first; a step waits for the steps it depends on;
-    each sprint has a fixed number of build days."""
-    todo = [s for s in steps if s["score"]["pick"] != "leave" and not s.get("excluded") and not any(p["level"] == "block" for p in s["problems"])]
+    each sprint has a fixed number of build days. `fixed` steps have shipped and keep their sprint,
+    whatever their score is now; nothing else goes into a sprint before `first`."""
+    fixed = fixed or {}
+    todo = [s for s in steps if s["id"] in fixed or s["score"]["pick"] != "leave" and not s.get("excluded") and not any(p["level"] == "block" for p in s["problems"])]
     eff = {s["id"]: s["score"]["priority"] for s in todo}
     for _ in range(len(todo)):   # a step that unlocks a high-return step inherits its priority
         for s in todo:
@@ -219,6 +242,11 @@ def roadmap(steps, settings=SETTINGS):
     placed, sprints = {}, [[] for _ in range(3)]
     used = [0, 0, 0]
     ids = {s["id"] for s in todo}
+    for s in todo:
+        if s["id"] in fixed:
+            k = placed[s["id"]] = fixed[s["id"]]
+            sprints[k].append(s["id"])
+            used[k] += s["score"]["days"]
     for _ in range(len(todo)):
         for s in todo:
             if s["id"] in placed:
@@ -226,7 +254,7 @@ def roadmap(steps, settings=SETTINGS):
             deps = [d for d in s.get("after", []) if d in ids]
             if any(d not in placed for d in deps):
                 continue
-            start = max([placed[d] + (1 if steps_by(steps, d)["score"]["days"] else 0) for d in deps] + [0])
+            start = max([placed[d] + (1 if steps_by(steps, d)["score"]["days"] else 0) for d in deps] + [first])
             start = min(start, 2)
             for k in range(start, 3):
                 if used[k] + s["score"]["days"] <= settings["sprint_days"]:

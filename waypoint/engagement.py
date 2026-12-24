@@ -3,12 +3,11 @@ The consultant can fix sources, adjust numbers (as stated assumptions), override
 with a reason, or leave a step out. The client confirms numbers. The report is published
 only when nothing is blocked and every estimate is confirmed or stated as an assumption."""
 import json
-import math
 import os
 from pathlib import Path
 
 from . import audit, planner
-from .data import PEOPLE, PICKS, SETTINGS, SOURCES
+from .data import PEOPLE, PICKS, SETTINGS, SOURCES, number
 
 MODEL = "claude-opus-5-5"
 
@@ -39,10 +38,6 @@ SETTING_RANGE = {"loaded_rate": (1, 1000), "day_rate": (1, 10000), "sprint_days"
 NUMBER_RANGE = {"volume": (0, 100000), "minutes": (0, 2400)}
 
 
-def number(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
 class Engagement:
     def __init__(self, settings=None, recorded=None):
         self.recorded = recorded or (extract() if os.environ.get("WAYPOINT_LIVE") == "1" else audit.RECORDED)
@@ -60,6 +55,7 @@ class Engagement:
         if self.scenario is not None:   # solved again on every read, so an edit to a number changes the plan too
             pins = {k: v for k, v in self.scenario.get("pins", {}).items() if k in {s["id"] for s in planner.candidates(a["steps"])}}
             p = planner.plan(a["steps"], self.settings, {**self.scenario, "pins": pins})
+            a["fits"] = p["feasible"]
             a["roadmap"] = {"sprints": p["sprints"], "used": p["used"], "later": [r["step"] for r in p["left_out"]]}
         return a
 
@@ -179,9 +175,12 @@ class Engagement:
 
     def publish(self, who):
         self._role(who, "consultant", "The consultant publishes the report.")
-        b = audit.blockers(self.audit())
+        a = self.audit()
+        b = audit.blockers(a)
         if b:
             raise EngagementError(f"{len(b)} thing(s) to settle first, e.g. {b[0]['step']}: {b[0]['text']}")
+        if not a.get("fits", True):
+            raise EngagementError("The plan in use no longer fits its limits. Choose a new plan first.")
         self.published = {"by": who, "version": len(self.log) + 1}
         self.log.append({"who": who, "what": "published the report"})
         return self.published

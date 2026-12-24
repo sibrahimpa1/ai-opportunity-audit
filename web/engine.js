@@ -312,10 +312,10 @@ var WaypointEngine = (function () {
       var rng = Rng(C.flow_seed + r), heap = Heap(), seq = 0, free = {}, cases = [];
       lanes.forEach(function (n) { free[n] = 0; });
       S.forEach(function (x) {
-        var n = Math.max(1, round(x.cases * MONTHS));
+        var real = Math.max(1, round(x.cases * MONTHS)), n = Math.min(real, C.cases);
         for (var i = 0; i < n; i++) {
           var u = rng(), t = x.batch === "monthly" ? Math.floor(i * MONTHS / n) * MONTH : x.batch === "weekly" ? Math.trunc(u * MONTHS * 4) * MONTH / 4 : (i + u) * MONTHS * MONTH / n;
-          var c = { st: x, t: t, left: {}, end: t, todo: 0, steps: {}, ids: [], month: Math.trunc(t / MONTH) };
+          var c = { st: x, stands: real / n, t: t, left: {}, end: t, todo: 0, steps: {}, ids: [], month: Math.trunc(t / MONTH) };
           x.steps.forEach(function (s) {
             var here = rng() < s.volume / x.cases, person = rng(), size = 0.5 + rng();
             if (here) { c.steps[s.id] = [s, person, size]; c.ids.push(s.id); }
@@ -330,7 +330,7 @@ var WaypointEngine = (function () {
         var ev = heap.pop(), now = ev[0], cs = cases[ev[2]], sid = ev[3], step = cs.steps[sid][0], pm = personMinutes(step, built[sid]), counted = cs.month >= 1, end = now;
         if (cs.steps[sid][1] < pm[0]) {
           var lane = step.lane, start = Math.max(now, free[lane]);
-          end = free[lane] = start + step.minutes * pm[1] * cs.steps[sid][2] * (MONTH / 60) / hours[lane];
+          end = free[lane] = start + step.minutes * pm[1] * cs.steps[sid][2] * (MONTH / 60) / hours[lane] * cs.stands;
           if (counted) { waits[sid].push(start - now); laneWaits[lane].push(start - now); stops[cs.st.id]++; }
         } else if (counted) waits[sid].push(0);
         cs.end = Math.max(cs.end, end);
