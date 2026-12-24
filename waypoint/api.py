@@ -9,6 +9,8 @@
     POST /api/steps/{id}/ship {external_id}     builder: a Make scenario or agent is live; a job checks it
     POST /api/measure                           consultant or admin: run this week's measurements now
     GET  /api/opportunities.csv                 any role
+    GET  /api/steps/{id}/blueprint              any role: the flow, the checks before it goes live, when to switch it off
+    GET  /api/steps/{id}/workflow.json          any role: the same flow as a file n8n can import
     POST /api/scenarios {limits}                any role: the best plan for those limits, its range, what matters, where work queues
     POST /api/replans {limits}                  consultant: propose that plan for the remaining sprints
     POST /api/replans/{id}/send                 consultant
@@ -148,6 +150,15 @@ def make_app(svc, secret=None, dev=False, worker=None):
     @app.get("/api/opportunities.csv")
     def opportunities(who: str = Depends(allowed("read"))):
         return Response(svc.csv(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="opportunities.csv"'})
+
+    @app.get("/api/steps/{sid}/blueprint")
+    def blueprint(sid: str, who: str = Depends(allowed("read"))):
+        return svc.blueprint(sid)
+
+    @app.get("/api/steps/{sid}/workflow.json")
+    def workflow(sid: str, who: str = Depends(allowed("read"))):
+        w = svc.blueprint(sid)   # an id that isn't a step never gets as far as the file name
+        return JSONResponse(w["workflow"], headers={"Content-Disposition": f'attachment; filename="waypoint-{w["step"]}.json"'})
 
     @app.post("/api/scenarios")
     def explore(body: dict = Body(...), who: str = Depends(caller)):

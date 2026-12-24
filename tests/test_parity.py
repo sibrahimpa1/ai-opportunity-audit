@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from waypoint import audit, flow, planner, ranges
-from waypoint.data import PEOPLE, PICKS, SETTINGS, TOOLS
-from waypoint.sitebuild import checked, engine
+from waypoint import audit, blueprint, flow, planner, ranges
+from waypoint.data import CLIENT, PEOPLE, PICKS, SETTINGS, SOURCES, TOOLS
+from waypoint.sitebuild import checked, constants, engine
 
 HERE = Path(__file__).parent
 
@@ -29,6 +29,10 @@ def scenarios():
     s.append({"edits": {}, "settings": dict(SETTINGS, weights={"decision": 90, "inputs": 35, "systems": 5, "volume": 60})})
     s.append({"edits": {}, "settings": dict(SETTINGS, weights={"decision": 0, "inputs": 0, "systems": 0, "volume": 0})})
     s.append({"edits": {"S-09": {"volume": {"value": 30000, "by": "rita"}}, "S-01": {"volume": {"value": 1200, "by": "alex"}}}, "settings": SETTINGS, "plan": {}})
+    # recommendations changed by hand, a system without an API, and a step whose predecessor is left out
+    s.append({"edits": {"S-13": {"override": {"pick": "workflow", "why": "The portal is being replaced."}}, "S-12": {"override": {"pick": "agent", "why": "Photos of the forms are fine."}},
+                        "S-08": {"override": {"pick": "workflow", "why": "Finance checks each one anyway."}}, "S-01": {"exclude": True},
+                        "S-04": {"minutes": {"value": 47.5, "by": "rita"}, "volume": {"value": 33.3, "by": "rita"}}}, "settings": SETTINGS})
     return s + planning()
 
 
@@ -49,13 +53,20 @@ def planning():
     return out
 
 
+def built(s, steps, settings):
+    try:
+        return json.loads(json.dumps(blueprint.build(s, steps, settings)))
+    except blueprint.NotBuildable:
+        return None
+
+
 def test_browser_scoring_matches_python():
     if not shutil.which("node"):
         pytest.skip("needs node")
     sc = scenarios()
     with tempfile.TemporaryDirectory() as tmp:
         cin, cout = Path(tmp) / "in.json", Path(tmp) / "out.json"
-        cin.write_text(json.dumps({"D": {"people": PEOPLE, "picks": PICKS, "tools": TOOLS, "engine": engine()}, "checked": checked(), "scenarios": sc}))
+        cin.write_text(json.dumps({"D": {"people": PEOPLE, "picks": PICKS, "tools": TOOLS, "engine": engine(), "blueprint": constants(), "client": CLIENT, "sources": SOURCES}, "checked": checked(), "scenarios": sc}))
         run = subprocess.run(["node", str(HERE / "parity.js"), str(cin), str(cout)], capture_output=True, text=True)
         assert run.returncode == 0, run.stderr
         got = json.loads(cout.read_text())
@@ -68,6 +79,8 @@ def test_browser_scoring_matches_python():
             assert b["excluded"] == bool(a.get("excluded"))
         assert js["roadmap"] == py["roadmap"], (scen, js["roadmap"], py["roadmap"])
         assert js["blockers"] == audit.blockers(py)
+        for s, got_plan in zip(py["steps"], js["blueprints"]):
+            assert got_plan == built(s, py["steps"], scen["settings"]), (scen, s["id"])
         if scen.get("plan") is None:
             continue
         st, S = scen["settings"], py["steps"]

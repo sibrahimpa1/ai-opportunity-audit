@@ -19,7 +19,7 @@ import logging
 import re
 import time
 
-from . import audit, export, flow, planner, ranges
+from . import audit, blueprint, export, flow, planner, ranges
 from .data import PICKS, number
 from .engagement import Engagement
 from .platform.adapters import Mock
@@ -403,6 +403,11 @@ class Service:
 
     def csv(self):
         return export.opportunities(self.plan()["steps"], self.current()["sprints"])
+
+    def blueprint(self, sid):
+        """How to build one step, on the numbers measured so far."""
+        p = self.plan()
+        return blueprint.build(self.step(sid, p), p["steps"], self.e.settings)
 
     def _open_replan(self, user, perm, pid, needs):
         r = self.s.get("replans", pid)

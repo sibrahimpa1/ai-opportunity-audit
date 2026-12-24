@@ -7,8 +7,8 @@ import json
 import re
 from pathlib import Path
 
-from . import audit, evals, flow, planner, ranges, service
-from .data import ARRIVALS, CLIENT, PEOPLE, PICKS, SETTINGS, SOURCES, TOOLS
+from . import audit, blueprint, evals, flow, planner, ranges, service
+from .data import API, ARRIVALS, CLIENT, PEOPLE, PICKS, SETTINGS, SOURCES, TOOLS
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -25,8 +25,13 @@ def engine():
             "days": flow.DAYS, "months": flow.MONTHS, "runs": flow.RUNS, "cases": flow.CASES, "flow_seed": flow.SEED, "manual": flow.MANUAL}
 
 
+def constants():
+    """The constants web/blueprint.js shares with blueprint.py."""
+    return {"model": blueprint.MODEL, "months": blueprint.MONTHS, "channels": blueprint.CHANNELS, "events": blueprint.EVENTS, "cron": blueprint.CRON, "api": API}
+
+
 def payload():
-    return {"client": CLIENT, "people": PEOPLE, "picks": PICKS, "settings": SETTINGS, "tools": TOOLS, "sources": SOURCES,
+    return {"client": CLIENT, "people": PEOPLE, "picks": PICKS, "settings": SETTINGS, "tools": TOOLS, "blueprint": constants(), "sources": SOURCES,
             "workflows": audit.RECORDED["workflows"], "summary": audit.RECORDED["summary"], "checked": checked(), "engine": engine(),
             "baseline": audit.build(), "evals": evals.run(), "service": service.svc_payload()}
 
@@ -40,7 +45,7 @@ def script_json(obj):
 def build(out=ROOT / "site" / "index.html"):
     font = base64.b64encode((WEB / "vendor" / "manrope.woff2").read_bytes()).decode()
     parts = {"CSS": (WEB / "style.css").read_text().replace("FONT", "data:font/woff2;base64," + font), "DATA": "window.WAYPOINT = " + script_json(payload()) + ";",
-             "SCORING": (WEB / "scoring.js").read_text() + (WEB / "engine.js").read_text(), "APP": (WEB / "icons.js").read_text() + (WEB / "app.js").read_text()}
+             "SCORING": (WEB / "scoring.js").read_text() + (WEB / "engine.js").read_text() + (WEB / "blueprint.js").read_text(), "APP": (WEB / "icons.js").read_text() + (WEB / "app.js").read_text()}
     # the page may run only the scripts it was built with, load nothing and send nothing
     hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(parts[k].encode()).digest()).decode() + "'" for k in ("DATA", "SCORING", "APP"))
     parts["CSP"] = f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"

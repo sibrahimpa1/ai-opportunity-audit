@@ -1,8 +1,8 @@
 /* Waypoint, the page. All numbers come from scoring.js and engine.js, which match the Python code. */
 (function () {
   "use strict";
-  const D = window.WAYPOINT, W = WaypointScoring, E = WaypointEngine, V = D.service;
-  W.init(D); E.init(D);
+  const D = window.WAYPOINT, W = WaypointScoring, E = WaypointEngine, B = WaypointBlueprint, V = D.service;
+  W.init(D); E.init(D); B.init(D);
   const $ = (s, el) => (el || document).querySelector(s), $$ = (s, el) => [...(el || document).querySelectorAll(s)];
 
   /* ---------------------------------------------------------------- templates: every value is escaped unless it is markup already */
@@ -123,7 +123,7 @@
   function header() {
     const open = $(".me[open]"), mine = queue().filter((q) => q.by === D.people[S.user].role).length, me = D.people[S.user];
     paint($("#top"), h`<a class="logo" href="#overview"><span class="mark">${ic("compass")}</span>Waypoint</a>
-      <nav class="nav" aria-label="Main">${VIEWS.map(([v, t, i]) => h`<a href="#${v}" data-f="nav${v}" ${U.view === v && new Raw('aria-current="page"')}>${ic(i)}${t}${v === "overview" && mine > 0 && h`<span class="count" title="${plural(mine, "step")} to settle">${mine}</span>`}</a>`)}</nav>
+      <nav class="nav" aria-label="Main">${VIEWS.map(([v, t, i]) => h`<a href="#${v}" data-f="nav${v}" ${(U.view === v || (v === "plan" && U.view === "blueprint")) && new Raw('aria-current="page"')}>${ic(i)}${t}${v === "overview" && mine > 0 && h`<span class="count" title="${plural(mine, "step")} to settle">${mine}</span>`}</a>`)}</nav>
       <div class="tools"><button class="ib" data-a="undo" data-f="undo" aria-label="Undo" ${!mayUndo() && new Raw("hidden")}>${ic("undo-2")}</button><a class="ib" href="#settings" data-f="navset" aria-label="Settings" ${U.view === "settings" && new Raw('aria-current="page"')}>${ic("settings")}</a>
         <details class="me" ${open && new Raw("open")}><summary data-f="me" aria-label="${me.name}, ${me.role}. Change person"><span class="avatar">${initials(me.name)}</span><span>${person(S.user)}</span>${ic("chevron-down")}</summary><div class="menu">${Object.keys(D.people).map((u) => h`<button data-a="as" data-v="${u}" data-f="as${u}" aria-pressed="${String(S.user === u)}"><span class="avatar">${initials(D.people[u].name)}</span><span>${D.people[u].name}<small>${D.people[u].title}</small></span></button>`)}<hr><button data-a="reset">${ic("rotate-ccw")}Start over</button></div></details></div>`);
     paint($("#foot"), h`${D.client.name} is made up and the process map is sample output. <a href="https://github.com/sibrahimpa1/ai-opportunity-audit">Source code</a>`);
@@ -293,6 +293,7 @@
       ${q ? h`<section class="alert queue ${q.kind === "evidence" || q.kind === "number" ? "bad" : ""}">${openBody(q, true)}</section>` : st && s.duplicate_of && h`<section class="alert"><p>Same step as ${step(s.duplicate_of).name}, counted once</p></section>`}
       <section><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><span class="badge accent">${D.picks[sc.pick].label}</span><span class="badge ${sc.risk === "high" ? "bad" : sc.risk === "medium" ? "warn" : "good"}">${cap(sc.risk)} risk</span>${sc.pick !== "leave" && !s.excluded && h`<span class="badge">${k === null ? "Not in the plan" : DAYS[k]}</span>`}</div><p>${sc.why}</p>
         ${sc.pick !== "leave" && h`<div class="grid g2 keep" style="margin-top:14px">${stat("Saves", `${num(sc.saved)} of ${num(sc.hours)} h a month`)}${stat("Worth", `${usd(sc.value)} a year`)}${stat("Build", `${sc.days} days, ${usd(sc.build)}`)}${stat("Pays back in", sc.payback ? num(sc.payback) + " months" : "never")}</div>`}</section>
+      ${!B.problem(s) && h`<section><a class="btn sm" href="#blueprint/${s.id}">${ic("git-branch")}Open the blueprint</a></section>`}
       <section><h2>Numbers</h2><div class="nums">${numbers(s)}</div></section>
       ${s.source && h`<section><h2>Evidence</h2><p class="quote">${lineOf(s.source)}</p><p class="small" style="margin-top:6px"><a href="#sources/${s.source.source}">${cite(s.source)}</a></p></section>`}
       ${fixed.length > 0 && h`<section><h2>Corrected from the sources</h2><ul class="ticks">${fixed.map((p) => h`<li>${ic("circle-check")}<span>${p.text}</span></li>`)}</ul></section>`}
@@ -311,7 +312,7 @@
   }
 
   /* ---------------------------------------------------------------- plan */
-  const planTabs = () => seg("Show", [["", "Roadmap"], ["steps", "All steps"]], (v) => `data-a="go" data-v="#plan${v && "/" + v}" data-f="t${v}" aria-pressed="${String(U.sub === v)}"`);
+  const planTabs = () => seg("Show", [["", "Roadmap"], ["steps", "All steps"], ["build", "Blueprints"]], (v) => `data-a="go" data-v="${v === "build" ? "#blueprint" : "#plan" + (v && "/" + v)}" data-f="t${v}" aria-pressed="${String(U.view === "blueprint" ? v === "build" : U.sub === v)}"`);
   const maxBudget = () => Math.ceil(E.candidates(A.steps).reduce((t, s) => t + s.score.build, 0) / 500) * 500;
   function limits() {
     const sc = full(S.sc), top = maxBudget(), b = sc.budget === null ? top : Math.min(top, sc.budget);
@@ -436,6 +437,30 @@
     a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  /* ---------------------------------------------------------------- blueprint: what a builder starts from */
+  const PART = { trigger: "play", read: "download", once: "layers", claude: "bot", check: "list-checks", review: "user-check", write: "send", log: "history" };
+  function blueprintView() {
+    const order = (s) => sprintOf(s.id) === null ? 9 : sprintOf(s.id), can = A.steps.filter((s) => !B.problem(s)).sort((a, b) => order(a) - order(b) || b.score.value - a.score.value), s = U.sub ? step(U.sub) : can[0], why = s && B.problem(s);
+    const nav = subnav("Blueprints", can.map((x) => ["#blueprint/" + x.id, ICON[x.score.pick], x.name, sprintOf(x.id) === null ? "Not in the plan" : DAYS[sprintOf(x.id)], x === s]));
+    if (!s || why) return paint($("#view"), h`${head("Plan", null, planTabs())}<div class="split">${can.length > 0 && nav}<section class="card empty"><span class="coin">${ic("git-branch")}</span><h2>${s ? s.name : U.sub ? "No such step" : "Nothing to build"}</h2><p>${why || "Pick a step that is planned."}</p>${why && !s.excluded && s.score.pick !== "leave" && h`<button class="btn primary" data-step="${s.id}" data-f="bs">Open the step</button>`}</section></div>`);
+    const b = B.build(s, A.steps, S.settings), ok = b.stop !== null && b.volume >= b.stop, top = Math.max(b.volume, b.stop || 0) * 1.15;
+    paint($("#view"), h`${head("Plan", null, planTabs())}<div class="split">${nav}<div class="stack" style="min-width:0">
+      <section class="card bp-head">${tile(b.pick, "l")}<div class="grow"><h2>${b.name}</h2><span class="sub">${plural(b.days, "build day")}, ${D.picks[b.pick].label}</span></div><button class="btn primary" data-a="n8n" data-id="${b.step}">${ic("download")}Download for n8n</button></section>
+      <div class="grid g-bp"><section class="card"><div class="card-head">${chip("git-branch", "Flow")}</div><ol class="flow">${b.flow.map((f) => h`<li class="${f.kind}"><span class="pt">${ic(PART[f.kind])}</span><div><b>${f.title}</b>${f.no && h`<span class="no">${ic("arrow-right")}<span>If not: ${f.no[0].toLowerCase() + f.no.slice(1)}</span></span>`}</div></li>`)}</ol></section>
+      <div class="stack" style="align-content:start"><section class="card"><div class="card-head">${chip("shield-check", "Before it goes live")}</div><ul class="ticks">${b.checks.map((c) => h`<li>${ic("circle-check")}<span>${c}</span></li>`)}</ul></section>
+        <section class="card"><div class="card-head">${chip("gauge", "Pays for itself")}<span class="badge ${ok ? "good" : "bad"} end">${ok ? "Yes" : "No"}</span></div>${b.stop === null ? h`<p>It costs more to run than it saves.</p>` : h`<p>From ${num(b.stop)} items a month, within ${b.months} months</p><div class="line" role="img" aria-label="${num(b.volume)} items a month now, ${num(b.stop)} needed"><i class="${ok ? "" : "hot"}" style="width:${b.volume / top * 100}%"></i><u style="left:${b.stop / top * 100}%"></u></div><p class="small muted">${num(b.volume)} a month now</p>`}</section>
+        <section class="card"><div class="card-head">${chip("key-round", "Set up first")}</div><ul class="setup">${b.setup.map((x) => h`<li><b>${x.name}</b><span class="sub">${x.need}</span></li>`)}</ul></section></div></div>
+      ${b.prompt && h`<section class="card"><div class="card-head">${chip("bot", "Instructions for Claude")}</div><p class="quote">${b.prompt}</p></section>`}</div></div>`);
+    document.fonts.ready.then(() => {   // on a phone the list runs sideways: bring the open step into view
+      const list = $(".subnav"), on = list && list.querySelector("[aria-current]");
+      if (on && list.scrollWidth > list.clientWidth) list.scrollLeft += on.getBoundingClientRect().left - list.getBoundingClientRect().left - 18;
+    });
+  }
+  function n8n(d) {
+    const s = step(d.id), b = s && B.build(s, A.steps, S.settings);
+    if (b) { save(`waypoint-${b.step}.json`, "application/json", JSON.stringify(b.workflow, null, 2)); toast("Import the file in n8n, then add your credentials"); }
+  }
+
   /* ---------------------------------------------------------------- report */
   function report() {
     const open = queue().filter((q) => q.kind !== "asked"), use = inUse(), sc = useSc(), e = evaluated(use.sprints, sc), r = risk(use.sprints, sc), planned = use.sprints.flat().map(step);
@@ -520,15 +545,15 @@
     if (OLD[path] || location.hash.includes("?")) { path = OLD[path] || path; history.replaceState(null, "", "#" + path); }
     const [v, sub] = path.split("/");
     if (v === "step" || (v === "overview" && sub)) { U.view = v === "step" ? "map" : v; U.sub = ""; U.step = step(sub) ? sub : null; } else {
-      const next = v === "settings" || VIEWS.some((x) => x[0] === v) ? v : "overview";
+      const next = v === "settings" || v === "blueprint" || VIEWS.some((x) => x[0] === v) ? v : "overview";
       if (U.view !== next || U.sub !== (sub || "")) U.step = null;
       U.view = next; U.sub = sub || "";
     }
   }
-  const TITLE = { ...Object.fromEntries(VIEWS), settings: "Settings" };
+  const TITLE = { ...Object.fromEntries(VIEWS), settings: "Settings", blueprint: "Blueprint" };
   function render() {
     header();
-    ({ overview, map, plan: planView, report, delivery, sources, settings })[U.view]();
+    ({ overview, map, plan: planView, blueprint: blueprintView, report, delivery, sources, settings })[U.view]();
     drawer();
     document.title = (U.view === "overview" ? "" : TITLE[U.view] + ", ") + "Waypoint";
   }
@@ -583,7 +608,7 @@
     adopt: consultant(() => commit("Plan in use changed", () => { S.adopted = JSON.parse(JSON.stringify(full(S.sc))); })),
     measured: consultant(() => { const F = V.flags.filter((f) => f.kind === "volume"); commit("Measured volumes used for " + F.map((f) => step(f.step).name).join(" and "), () => F.forEach((f) => edit(f.step, { volume: { value: f.measured, by: "measured" } }))); location.hash = "#plan"; }),
     sort(d) { U.sort = [d.v, U.sort[0] === d.v ? -U.sort[1] : ["name", "lane", "risk", "sprint", "payback"].includes(d.v) ? 1 : -1]; render(); },
-    csv, print: () => window.print(),
+    n8n, csv, print: () => window.print(),
     publish: consultant(() => { if (!W.blockers(A.steps).length && fits()) commit("Published to " + person("rita"), () => { S.published = { by: S.user }; }, { keeps: true }); }),
   };
   const bad = (el, text) => { el.setAttribute("aria-invalid", "true"); toast(text); };
@@ -608,6 +633,7 @@
   const flush = () => { const f = waiting; waiting = null; if (f) f(); };
   document.addEventListener("pointerdown", () => { pressing = true; }, true);
   ["pointerup", "pointercancel"].forEach((t) => document.addEventListener(t, () => { pressing = false; setTimeout(flush); }, true));
+  document.addEventListener("keydown", flush, true);   // an edit is saved before the next key acts on the page
   document.addEventListener("click", (e) => {
     const demo = $(".me[open]");
     if (demo && !demo.contains(e.target)) demo.open = false;
@@ -617,7 +643,7 @@
     if (t.dataset.a) return act[t.dataset.a](t.dataset, t);
     select(U.step === t.dataset.step ? null : t.dataset.step, t.dataset.f);
   });
-  document.addEventListener("change", (e) => { const f = changed[e.target.dataset.c]; if (!f) return; const el = e.target, run = () => { el.removeAttribute("aria-invalid"); f(el, el.value === "" ? NaN : +el.value); }; if (pressing && el.tagName === "INPUT") waiting = run; else setTimeout(run); });   // after the focus has moved on, so it is kept
+  document.addEventListener("change", (e) => { const f = changed[e.target.dataset.c]; if (!f) return; const el = e.target, run = () => { el.removeAttribute("aria-invalid"); f(el, el.value === "" ? NaN : +el.value); }; flush(); waiting = run; if (!pressing || el.tagName !== "INPUT") setTimeout(flush); });   // after the focus has moved on, so it is kept
   addEventListener("storage", (e) => {   // another tab of this page saved: go on from there, as the person this tab shows
     if (e.key !== KEY || !e.newValue) return;
     const user = S.user;

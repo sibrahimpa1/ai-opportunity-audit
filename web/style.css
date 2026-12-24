@@ -142,3 +142,14 @@ circle.pt{cursor:pointer;transition:r .15s} circle.pt:hover{r:7px} circle.pt:foc
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media print{body{background:#fff}.topbar,#foot,#toast,#drawer,#tip,.noprint{display:none!important}#view{padding:0;max-width:none}.doc{border:0;box-shadow:none;max-width:none}.cover{print-color-adjust:exact;-webkit-print-color-adjust:exact}tr,.road>*{break-inside:avoid}}
 @media(max-width:860px){.doc td,.doc th{padding-inline:6px} .doc .scroll td:first-child{min-width:0} .doc td .sub{overflow-wrap:anywhere}}
+.bp-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap} .bp-head .grow{flex:1;min-width:200px} .bp-head h2{font-size:18px}
+.g-bp{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}
+.flow{list-style:none;margin:0;padding:0} .flow li{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;padding-bottom:22px} .flow li:last-child{padding-bottom:0}
+.flow li:not(:last-child)::before{content:"";position:absolute;left:21px;top:44px;bottom:0;width:2px;background:linear-gradient(#a9c1f3,#a5dbe8)}
+.flow .pt{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:#e8f0ff;color:#1d4fd0} .flow .pt svg{width:20px;height:20px}
+.flow .trigger .pt,.flow .write .pt{background:linear-gradient(135deg,#2563eb,#0b7a9b);color:#fff} .flow .claude .pt{background:#0b7a9b;color:#fff} .flow .review .pt{background:#1e3a7b;color:#fff}
+.flow li>div{align-self:center;display:grid;gap:6px;justify-items:start} .flow b{font-size:14px;font-weight:650} .flow .no{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:600;color:#8a4b06;background:#fdf1de;border-radius:10px;padding:4px 10px} .flow .no svg{width:14px;height:14px;flex:none}
+.line{position:relative;height:10px;border-radius:5px;background:#eaecf1;margin:14px 0 8px} .line i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:linear-gradient(90deg,#2563eb,#06b6d4)} .line i.hot{background:#dc2648} .line u{position:absolute;top:-5px;bottom:-5px;width:3px;margin-left:-1px;border-radius:2px;background:#101628;box-shadow:0 0 0 2px #fff}
+.setup{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+@media(max-width:1180px){.g-bp{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){.bp-head .btn{width:100%}}

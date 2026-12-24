@@ -1,4 +1,4 @@
-"""python -m waypoint demo | plan [LIMIT=VALUE ...] | service | eval | site | token USER [HOURS]
+"""python -m waypoint demo | plan [LIMIT=VALUE ...] | blueprint STEP [FILE] | service | eval | site | token USER [HOURS]
 
 plan limits: budget=20000 sprint_days=12 max_risk=low|medium|high team_limit=2 stance=expected|cautious horizon=12|24|36"""
 import json
@@ -79,6 +79,26 @@ def main(argv):
         return demo()
     if cmd == "plan":
         return plan(argv[1:])
+    if cmd == "blueprint" and len(argv) > 1:
+        from . import blueprint
+        from .service import published_engagement
+        e = published_engagement()
+        steps = e.audit()["steps"]
+        s = next((s for s in steps if s["id"] == argv[1]), None)
+        try:
+            b = blueprint.build(s, steps, e.settings) if s else None
+        except blueprint.NotBuildable as err:
+            print(err)
+            return 1
+        if b is None:
+            print("Steps: " + ", ".join(s["id"] for s in steps))
+            return 2
+        print(f"{b['step']} {b['name']}\n" + "\n".join(f"  {i + 1}. {f['title']}" for i, f in enumerate(b["flow"])) + "\nBefore it goes live:\n" + "\n".join(f"  - {c}" for c in b["checks"]))
+        if len(argv) > 2:
+            with open(argv[2], "w", encoding="utf-8") as out:
+                json.dump(b["workflow"], out, indent=2, ensure_ascii=False)
+            print("wrote", argv[2])
+        return 0
     if cmd == "service":
         from .service import demo_run
         svc = demo_run()
